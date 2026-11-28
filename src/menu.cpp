@@ -62,6 +62,11 @@ static HWND gWnd;
 static WNDPROC gOldProc;
 static float gScale = 1.0f;
 
+// The game re-centres the OS cursor every frame, so GetCursorPos is useless while the menu is open.
+// Instead the menu reads RAW mouse input (WM_INPUT) and keeps its own cursor position.
+static float gMX, gMY, gWheel;
+static bool  gBtn[3];
+
 // what the config looked like at start / at the last save, for "Revert"
 static SSAOConfig gSnapAO;
 static PostConfig gSnapPost;
@@ -311,9 +316,14 @@ static void setOpen(bool open)
 	gOpen = open;
 	ImGui::GetIO().MouseDrawCursor = open;
 	if(open){
+		RECT rc; GetClientRect(gWnd, &rc);
+		gMX = (float)(rc.right / 2); gMY = (float)(rc.bottom / 2); gWheel = 0;
+		gBtn[0] = gBtn[1] = gBtn[2] = false;
+		rawMouse(true);
 		if(gC.cfg->pauseGame){ gPrevPause = gPauseFlag; gPauseFlag = 1; gPausedByUs = true; }
-	}else if(gPausedByUs){
-		gPauseFlag = gPrevPause; gPausedByUs = false;
+	}else{
+		rawMouse(false);
+		if(gPausedByUs){ gPauseFlag = gPrevPause; gPausedByUs = false; }
 	}
 }
 
@@ -324,10 +334,43 @@ static bool gameIsForeground(void)
 	return pid == GetCurrentProcessId();
 }
 
+static void rawMouse(bool on)
+{
+	RAWINPUTDEVICE rid;
+	rid.usUsagePage = 0x01;                      // generic desktop
+	rid.usUsage     = 0x02;                      // mouse
+	rid.dwFlags     = on ? 0 : RIDEV_REMOVE;
+	rid.hwndTarget  = on ? gWnd : NULL;
+	RegisterRawInputDevices(&rid, 1, sizeof(rid));
+}
+
+static void onRawInput(LPARAM l)
+{
+	RAWINPUT ri; UINT sz = sizeof(ri);
+	if(GetRawInputData((HRAWINPUT)l, RID_INPUT, &ri, &sz, sizeof(RAWINPUTHEADER)) == (UINT)-1) return;
+	if(ri.header.dwType != RIM_TYPEMOUSE) return;
+	const RAWMOUSE &m = ri.data.mouse;
+	if(!(m.usFlags & MOUSE_MOVE_ABSOLUTE)){ gMX += (float)m.lLastX; gMY += (float)m.lLastY; }
+	RECT rc; GetClientRect(gWnd, &rc);
+	if(gMX < 0) gMX = 0;
+	if(gMY < 0) gMY = 0;
+	if(gMX > (float)(rc.right - 1))  gMX = (float)(rc.right - 1);
+	if(gMY > (float)(rc.bottom - 1)) gMY = (float)(rc.bottom - 1);
+	USHORT b = m.usButtonFlags;
+	if(b & RI_MOUSE_LEFT_BUTTON_DOWN)   gBtn[0] = true;
+	if(b & RI_MOUSE_LEFT_BUTTON_UP)     gBtn[0] = false;
+	if(b & RI_MOUSE_RIGHT_BUTTON_DOWN)  gBtn[1] = true;
+	if(b & RI_MOUSE_RIGHT_BUTTON_UP)    gBtn[1] = false;
+	if(b & RI_MOUSE_MIDDLE_BUTTON_DOWN) gBtn[2] = true;
+	if(b & RI_MOUSE_MIDDLE_BUTTON_UP)   gBtn[2] = false;
+	if(b & RI_MOUSE_WHEEL) gWheel += (float)(short)m.usButtonData / (float)WHEEL_DELTA;
+}
+
 // ---------- window procedure: feed ImGui and keep the game from seeing mouse / keyboard while open ----------
 static LRESULT CALLBACK hkWndProc(HWND h, UINT m, WPARAM w, LPARAM l)
 {
 	if(gOpen){
+		if(m == WM_INPUT){ onRawInput(l); return DefWindowProcA(h, m, w, l); }
 		ImGui_ImplWin32_WndProcHandler(h, m, w, l);
 		switch(m){
 		case WM_MOUSEMOVE: case WM_LBUTTONDOWN: case WM_LBUTTONUP: case WM_LBUTTONDBLCLK:
@@ -380,6 +423,14 @@ static void drawMenu(IDirect3DDevice9 *dev)
 	if(SUCCEEDED(dev->BeginScene())){
 		ImGui_ImplDX9_NewFrame();
 		ImGui_ImplWin32_NewFrame();
+		{   // the backend just read the (stuck) OS cursor: replace it with the raw-input cursor
+			ImGuiIO &io = ImGui::GetIO();
+			io.AddMousePosEvent(gMX, gMY);
+			io.AddMouseButtonEvent(0, gBtn[0]);
+			io.AddMouseButtonEvent(1, gBtn[1]);
+			io.AddMouseButtonEvent(2, gBtn[2]);
+			if(gWheel != 0.0f){ io.AddMouseWheelEvent(0.0f, gWheel); gWheel = 0.0f; }
+		}
 		ImGui::NewFrame();
 		buildUI();
 		ImGui::Render();
