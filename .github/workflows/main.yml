@@ -19,6 +19,24 @@ jobs:
           if [ -z "$RWH" ]; then echo "rwcore.h not found in plugin-sdk"; exit 1; fi
           echo "RWINC=$(dirname "$RWH")" >> "$GITHUB_ENV"
 
+      # Dear ImGui for the in-game menu. Skipped when you already committed the files to src/imgui/.
+      - name: Get Dear ImGui
+        shell: bash
+        run: |
+          if [ -f src/imgui/imgui.h ]; then
+            echo "src/imgui already has ImGui, using it"
+          else
+            git clone --depth 1 --branch v1.91.5 https://github.com/ocornut/imgui.git imgui_tmp
+            mkdir -p src/imgui
+            for f in imgui.cpp imgui.h imgui_draw.cpp imgui_tables.cpp imgui_widgets.cpp imgui_internal.h imconfig.h imstb_rectpack.h imstb_textedit.h imstb_truetype.h; do
+              cp "imgui_tmp/$f" src/imgui/
+            done
+            for f in imgui_impl_dx9.cpp imgui_impl_dx9.h imgui_impl_win32.cpp imgui_impl_win32.h; do
+              cp "imgui_tmp/backends/$f" src/imgui/
+            done
+          fi
+          ls src/imgui
+
       - uses: ilammy/msvc-dev-cmd@v1
         with:
           arch: x86          # GTA SA is 32-bit
@@ -45,9 +63,16 @@ jobs:
             fxc /nologo /O3 /T ps_3_0 /E PSBlend  /Vn g_psSmaaBlend  /Fh src\smaa_ps_blend.h  src\post_smaa.hlsl || exit /b 1
           )
 
+      # menu.cpp + the ImGui sources are new. imm32 is needed by the ImGui Win32 backend.
       - name: main dualpass.asi
         shell: cmd
-        run: cl /nologo /LD /O2 /MT /Zc:threadSafeInit- /I src /I "%RWINC%" src\main.cpp src\ssao.cpp src\post.cpp /Fe:dualpass.asi
+        run: >
+          cl /nologo /LD /O2 /MT /EHsc /utf-8 /Zc:threadSafeInit-
+          /I src /I src\imgui /I "%RWINC%"
+          src\main.cpp src\ssao.cpp src\post.cpp src\menu.cpp
+          src\imgui\imgui.cpp src\imgui\imgui_draw.cpp src\imgui\imgui_tables.cpp src\imgui\imgui_widgets.cpp
+          src\imgui\imgui_impl_dx9.cpp src\imgui\imgui_impl_win32.cpp
+          /Fe:dualpass.asi /link imm32.lib user32.lib
 
       - uses: actions/upload-artifact@v4
         with:
