@@ -1,8 +1,8 @@
 // ssao.hlsl - port of NVIDIA HBAO+ 3.1 (GFSDK_SSAO) to D3D9 / ps_3_0, for GTA SA (depth only).
 //
 // What is taken 1:1 from NVIDIA's shaders (CoarseAO_PS / Blur_Common / ReinterleaveAO_PS / RandomTexture):
-//   * AO per sample   = saturate(N.V - bias) * saturate(1 - |V|^2 / R^2), SUMMED (no max-horizon)
-//   * 8 directions x 4 steps, step = (radiusPx/4)/(steps+1) in quarter-res units, samples snapped to a
+//   * AO per sample   = saturate(N.V - bias) * falloff(|V|^2 / R^2), SUMMED (no max-horizon)
+//   * 8 directions x 4 steps, step = (radiusPx/4)/(steps+1) in quarter-res units, samples on a
 //     4-pixel lattice (the deinterleaved-slice lattice), random start jitter inside the first step
 //   * the 1st step feeds the small-scale AO, steps 2..4 the large-scale AO
 //   * 4x4 random rotation/jitter table (the SDK's own Mersenne-Twister numbers), sRand
@@ -11,9 +11,12 @@
 // samples the same lattice directly. Quality 0/1 run at half resolution, quality 2 at full resolution.
 //
 //   VSMain  : fullscreen quad
-//   PSAO    : AO (+ linear depth packed in G), at AO resolution
+//   PSAO    : AO (+ linear depth packed in G, view normal xy in BA), at AO resolution
 //   PSBlur  : cross-bilateral blur, 5 taps, run twice (horizontal, vertical)
-//   PSComp  : depth-aware upsample, pow(power), dither, MULTIPLIED onto the backbuffer
+//   PSComp  : depth/normal-aware upsample, pow(power), AO floor, dither, MULTIPLIED onto the backbuffer
+//
+// Stored AO in sAO.R is the RAW visibility (1 = open, 0 = fully occluded). The AO floor is applied only
+// in PSComp, after pow(power), so the final value can never drop below AO_FLOOR.
 
 sampler2D sDepth : register(s0);   // INTZ depth texture (point)
 sampler2D sAO    : register(s1);   // AO target: R = ao, G = linear depth, BA = view normal xy (point)
@@ -34,12 +37,13 @@ float4 gRT   : register(c8);   // VS only: 1/width, 1/height of the current rend
 #define NSTEP 4
 #endif
 
-// ---- TUNED FOR OVERCAST LOOK (new) -------------------------------------------------------
-// AO never goes darker than this (1 = no AO, 0 = black). Keeps crevices soft grey, not crushed.
+// ---- Look tuning (overcast) ---------------------------------------------------------------
+// Final AO never goes darker than this (1 = no AO, 0 = black). Applied AFTER pow(power).
 #ifndef AO_FLOOR
 #define AO_FLOOR 0.15
 #endif
-// Fade starts at this fraction of fadeDistance (was 0.65 -> fade band 35%). Now wide band 55%.
+// Width of the distance fade as a fraction of fadeDistance: AO fades out over the last
+// FADE_BAND * fadeDistance (0.35 = narrow, 0.55 = wide and soft).
 #ifndef FADE_BAND
 #define FADE_BAND 0.55
 #endif
@@ -73,6 +77,8 @@ float3 ViewPos(float2 uv, float z)
 
 // Depth is point sampled, so every position MUST be snapped to a full-res pixel centre before it is
 // paired with a depth value (otherwise position and depth disagree by up to half a pixel).
+// Only needed once per pixel: the march below moves in whole 4 px steps from a pixel centre, so its
+// sample positions are already pixel centres.
 float2 SnapUV(float2 uv)
 {
 	return (floor(uv / gView.zw) + 0.5) * gView.zw;
@@ -102,17 +108,41 @@ float3 MinDiff(float3 P, float3 Pr, float3 Pl)
 	return (dot(V1, V1) < dot(V2, V2)) ? V1 : V2;
 }
 
+// View-space normal from depth (cross of the smaller difference on each axis), facing the camera.
+// uv must be a full-res pixel centre. Used by PSAO and PSComp so both see the same normal.
+float3 ReconstructNormal(float2 uv, float3 P)
+{
+	float2 tx = float2(gView.z, 0);
+	float2 ty = float2(0, gView.w);
+	float3 Pr = ViewPos(uv + tx, LinZ(uv + tx));
+	float3 Pl = ViewPos(uv - tx, LinZ(uv - tx));
+	float3 Pd = ViewPos(uv + ty, LinZ(uv + ty));
+	float3 Pu = ViewPos(uv - ty, LinZ(uv - ty));
+	float3 N  = normalize(cross(MinDiff(P, Pr, Pl), MinDiff(P, Pd, Pu)) + 1e-8);
+	return (dot(N, P) > 0) ? -N : N;
+}
+
 // ---- NVIDIA CoarseAO_PS.hlsl: ComputeAO ----
 float ComputeAO(float3 P, float3 N, float3 S)
 {
 	float3 V = S - P;
 	float VdotV = dot(V, V);
 	float NdotV = dot(N, V) * rsqrt(max(VdotV, 1e-6));
-	// CHANGED: falloff was linear saturate(1 - |V|^2/R^2). Now smoothstep of it: tail goes to 0 gently,
-	// far samples at the edge of the big radius add almost nothing (no hard AO rim, no dark blobs).
+	// Smoothstep falloff instead of NVIDIA's linear saturate(1 - |V|^2/R^2): the tail goes to 0 gently,
+	// far samples at the edge of the radius add almost nothing (no hard AO rim, no dark blobs).
 	float f = saturate(VdotV * gCfg3.z + 1.0);
 	f = f * f * (3.0 - 2.0 * f);
 	return saturate(NdotV - gCfg3.w) * f;                                // cosine term * smooth falloff
+}
+
+// One lattice tap. Taps that fall outside the screen contribute nothing: clamped addressing would
+// otherwise repeat the edge depth and fake occluders along the screen border.
+float TapAO(float3 P, float3 N, float2 suv)
+{
+	float3 S = ViewPos(suv, LinZ(suv));
+	float2 o = abs(suv - 0.5);
+	float inside = (max(o.x, o.y) < 0.5) ? 1.0 : 0.0;
+	return ComputeAO(P, N, S) * inside;
 }
 
 // ------------------------------------------------------------------------------------
@@ -151,16 +181,7 @@ float4 PSAO(float2 uv : TEXCOORD0) : COLOR
 	rPx = min(rPx, gCfg.z);
 
 	float3 P = ViewPos(uv, zc);
-
-	// normal from depth (NVIDIA: cross of the smaller difference on each axis)
-	float2 tx = float2(gView.z, 0);
-	float2 ty = float2(0, gView.w);
-	float3 Pr = ViewPos(uv + tx, LinZ(uv + tx));
-	float3 Pl = ViewPos(uv - tx, LinZ(uv - tx));
-	float3 Pd = ViewPos(uv + ty, LinZ(uv + ty));
-	float3 Pu = ViewPos(uv - ty, LinZ(uv - ty));
-	float3 N  = normalize(cross(MinDiff(P, Pr, Pl), MinDiff(P, Pd, Pu)) + 1e-8);
-	N = (dot(N, P) > 0) ? -N : N;                               // always face the camera
+	float3 N = ReconstructNormal(uv, P);
 
 	// per-pixel jitter from the 4x4 table (NVIDIA RandomTexture): x = rotation fraction, y = start jitter
 	float2 apix = floor(uv / gCfg2.yz);
@@ -170,44 +191,45 @@ float4 PSAO(float2 uv : TEXCOORD0) : COLOR
 	float nd = (zc > gCfg.w * 0.5) ? max(2.0, floor(NDIR * 0.5 + 0.5)) : (float)NDIR;
 
 	// step size in QUARTER-res pixel units, like NVIDIA ((radiusPixels / 4) / (NUM_STEPS + 1))
-	float stepQ  = (rPx * 0.25) / (NSTEP + 1.0);
-	float alpha  = 6.2831853 / nd;
-	float theta  = alpha * rnd.x;                               // random rotation within one direction sector
+	float  stepQ  = (rPx * 0.25) / (NSTEP + 1.0);
+	float2 texel4 = 4.0 * gView.zw;                             // one lattice cell (4 full-res px) in uv
+	float  alpha  = 6.2831853 / nd;
+	float  theta  = alpha * rnd.x;                              // random rotation within one direction sector
+
+	// Directions by incremental rotation: 2 sincos in total instead of one cos+sin per direction.
+	float sa, ca, st, ct;
+	sincos(alpha, sa, ca);
+	sincos(theta, st, ct);
+	float2 dir = float2(ct, st);
+
 	float smallAO = 0, largeAO = 0;
 
 	[unroll] for (int i = 0; i < NDIR; i++)
 	{
 	  [branch] if (i < nd)
 	  {
-		float  ang = alpha * i + theta;
-		float2 dir = float2(cos(ang), sin(ang));
-		float  ray = rnd.y * stepQ + 1.0;                       // jitter the first sample inside the first step
+		float ray = rnd.y * stepQ + 1.0;                        // jitter the first sample inside the first step
 
 		{   // first step -> small-scale AO
-			float2 suv = SnapUV(uv + round(ray * dir) * 4.0 * gView.zw);   // 4 px lattice (= 1 quarter-res px)
-			float3 S   = ViewPos(suv, LinZ(suv));
-			smallAO += ComputeAO(P, N, S);
+			smallAO += TapAO(P, N, uv + round(ray * dir) * texel4);   // already a pixel centre, no snap needed
 			ray += stepQ;
 		}
 		[unroll] for (int j = 1; j < NSTEP; j++)                // remaining steps -> large-scale AO
 		{
-			float2 suv = SnapUV(uv + round(ray * dir) * 4.0 * gView.zw);
-			float3 S   = ViewPos(suv, LinZ(suv));
-			largeAO += ComputeAO(P, N, S);
+			largeAO += TapAO(P, N, uv + round(ray * dir) * texel4);
 			ray += stepQ;
 		}
 	  }
+	  dir = float2(dir.x * ca - dir.y * sa, dir.x * sa + dir.y * ca);
 	}
 
 	float ao = (smallAO * gCfg3.x + largeAO * gCfg3.y) / (nd * NSTEP);
 
-	// CHANGED: fade band 35% -> FADE_BAND (55%) of fadeDistance, so far hills/foliage fade out slowly.
+	// distance fade over the last FADE_BAND of the fade distance, smoothstepped: no visible edge of the AO range
 	float fade = saturate((gCfg.w - zc) / (gCfg.w * FADE_BAND));
-	fade = fade * fade * (3.0 - 2.0 * fade);                    // smoothstep: no visible edge of the AO range
-	// CHANGED: AO_FLOOR remaps 0..1 -> AO_FLOOR..1 so the darkest point is soft grey, never black.
+	fade = fade * fade * (3.0 - 2.0 * fade);
 	float occ = saturate(ao * 2.0) * fade;                      // NVIDIA: saturate(1 - AO*2)
-	float v = 1.0 - occ * (1.0 - AO_FLOOR);
-	return float4(v, zs0, N.xy);
+	return float4(1.0 - occ, zs0, N.xy);                        // raw visibility; floor + power come in PSComp
 }
 
 // ------------------------------------------------------------------------------------
@@ -249,20 +271,19 @@ float4 PSBlur(float2 uv : TEXCOORD0) : COLOR
 }
 
 // ------------------------------------------------------------------------------------
+// Interleaved gradient noise (Jimenez): cheap, well distributed screen-space noise in [0,1)
+float IGN(float2 p)
+{
+	return frac(52.9829189 * frac(dot(p, float2(0.06711056, 0.00583715))));
+}
+
 float4 PSComp(float2 uv : TEXCOORD0) : COLOR
 {
-	float  zc   = LinZ(uv);
+	float  zc = LinZ(uv);
 
 	// this full-res pixel's own normal (same reconstruction as in PSAO)
 	float3 Pc = ViewPos(uv, zc);
-	float2 tx = float2(gView.z, 0);
-	float2 ty = float2(0, gView.w);
-	float3 Pr = ViewPos(uv + tx, LinZ(uv + tx));
-	float3 Pl = ViewPos(uv - tx, LinZ(uv - tx));
-	float3 Pd = ViewPos(uv + ty, LinZ(uv + ty));
-	float3 Pu = ViewPos(uv - ty, LinZ(uv - ty));
-	float3 Nc = normalize(cross(MinDiff(Pc, Pr, Pl), MinDiff(Pc, Pd, Pu)) + 1e-8);
-	Nc = (dot(Nc, Pc) > 0) ? -Nc : Nc;
+	float3 Nc = ReconstructNormal(uv, Pc);
 
 	float2 hp   = uv / gCfg2.yz - 0.5;                 // position in AO texel space
 	float2 base = floor(hp);
@@ -274,17 +295,22 @@ float4 PSComp(float2 uv : TEXCOORD0) : COLOR
 	{
 		float4 s  = tex2Dlod(sAO, float4(uv00 + float2(x, y) * gCfg2.yz, 0, 0));
 		float  wb = (x ? f.x : 1.0 - f.x) * (y ? f.y : 1.0 - f.y);
-		// CHANGED: depth tolerance = COMP_DEPTH_REL (softer upsample, still rejects sky/silhouette taps)
 		// joint-bilateral on DEPTH (inverse-square) AND SURFACE NORMAL. If all four taps disagree the
 		// best match still wins smoothly (no blocky thin objects, no light fringe along silhouettes).
+		// COMP_DEPTH_REL sets the depth tolerance (relative to depth).
 		float  dz = s.y - zc;
 		float  w  = wb * NormalWeight(Nc, DecodeN(s.zw)) / (dz * dz + zc * zc * COMP_DEPTH_REL + 0.0025);
 		sum  += s.x * w;
 		wsum += w;
 	}
-	float v = pow(saturate(sum / wsum), gCfg2.x);      // NVIDIA: pow(AO, PowerExponent) after the blur
-	// 1/255 dither: smooth AO gradients would otherwise band on an 8-bit backbuffer
-	float n = frac(52.9829189 * frac(dot(uv / gView.zw, float2(0.06711056, 0.00583715))));
-	v = saturate(v + (n - 0.5) * (1.0 / 255.0));
+
+	float ao = pow(saturate(sum / wsum), gCfg2.x);     // NVIDIA: pow(AO, PowerExponent) after the blur
+	float v  = AO_FLOOR + (1.0 - AO_FLOOR) * ao;       // floor AFTER the power, so it is a real minimum
+
+	// Dither against 8-bit banding of smooth AO gradients: triangular distribution, +-1/255.
+	// Fully open pixels (sky, far field, v ~ 1) are left untouched so they do not shimmer.
+	float2 pix = uv / gView.zw;
+	float  tri = IGN(pix) + IGN(pix + 5.588238) - 1.0;
+	v = (v > 0.9995) ? 1.0 : saturate(v + tri * (1.0 / 255.0));
 	return float4(v, v, v, 1);
 }
