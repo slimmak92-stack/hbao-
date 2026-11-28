@@ -37,7 +37,7 @@ float4 gRT   : register(c8);   // VS only: 1/width, 1/height of the current rend
 // ---- TUNED FOR OVERCAST LOOK (new) -------------------------------------------------------
 // AO never goes darker than this (1 = no AO, 0 = black). Keeps crevices soft grey, not crushed.
 #ifndef AO_FLOOR
-#define AO_FLOOR 0.38
+#define AO_FLOOR 0.15
 #endif
 // Fade starts at this fraction of fadeDistance (was 0.65 -> fade band 35%). Now wide band 55%.
 #ifndef FADE_BAND
