@@ -310,6 +310,8 @@ static void buildUI(void)
 }
 
 // ---------- open / close ----------
+static void rawMouse(bool on);
+
 static void setOpen(bool open)
 {
 	if(open == gOpen) return;
