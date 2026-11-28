@@ -34,6 +34,20 @@ float4 gRT   : register(c8);   // VS only: 1/width, 1/height of the current rend
 #define NSTEP 4
 #endif
 
+// ---- TUNED FOR OVERCAST LOOK (new) -------------------------------------------------------
+// AO never goes darker than this (1 = no AO, 0 = black). Keeps crevices soft grey, not crushed.
+#ifndef AO_FLOOR
+#define AO_FLOOR 0.38
+#endif
+// Fade starts at this fraction of fadeDistance (was 0.65 -> fade band 35%). Now wide band 55%.
+#ifndef FADE_BAND
+#define FADE_BAND 0.55
+#endif
+// Depth tolerance of the upsample, relative to depth (was 0.0004). Bigger = softer, still no sky bleed.
+#ifndef COMP_DEPTH_REL
+#define COMP_DEPTH_REL 0.0009
+#endif
+
 struct VSOut { float4 pos : POSITION; float2 uv : TEXCOORD0; };
 
 VSOut VSMain(float2 p : POSITION)
@@ -94,7 +108,11 @@ float ComputeAO(float3 P, float3 N, float3 S)
 	float3 V = S - P;
 	float VdotV = dot(V, V);
 	float NdotV = dot(N, V) * rsqrt(max(VdotV, 1e-6));
-	return saturate(NdotV - gCfg3.w) * saturate(VdotV * gCfg3.z + 1.0);   // cosine term * falloff
+	// CHANGED: falloff was linear saturate(1 - |V|^2/R^2). Now smoothstep of it: tail goes to 0 gently,
+	// far samples at the edge of the big radius add almost nothing (no hard AO rim, no dark blobs).
+	float f = saturate(VdotV * gCfg3.z + 1.0);
+	f = f * f * (3.0 - 2.0 * f);
+	return saturate(NdotV - gCfg3.w) * f;                                // cosine term * smooth falloff
 }
 
 // ------------------------------------------------------------------------------------
@@ -183,9 +201,12 @@ float4 PSAO(float2 uv : TEXCOORD0) : COLOR
 
 	float ao = (smallAO * gCfg3.x + largeAO * gCfg3.y) / (nd * NSTEP);
 
-	float fade = saturate((gCfg.w - zc) / (gCfg.w * 0.35));
+	// CHANGED: fade band 35% -> FADE_BAND (55%) of fadeDistance, so far hills/foliage fade out slowly.
+	float fade = saturate((gCfg.w - zc) / (gCfg.w * FADE_BAND));
 	fade = fade * fade * (3.0 - 2.0 * fade);                    // smoothstep: no visible edge of the AO range
-	float v = 1.0 - saturate(ao * 2.0) * fade;                  // NVIDIA: saturate(1 - AO*2)
+	// CHANGED: AO_FLOOR remaps 0..1 -> AO_FLOOR..1 so the darkest point is soft grey, never black.
+	float occ = saturate(ao * 2.0) * fade;                      // NVIDIA: saturate(1 - AO*2)
+	float v = 1.0 - occ * (1.0 - AO_FLOOR);
 	return float4(v, zs0, N.xy);
 }
 
@@ -253,10 +274,11 @@ float4 PSComp(float2 uv : TEXCOORD0) : COLOR
 	{
 		float4 s  = tex2Dlod(sAO, float4(uv00 + float2(x, y) * gCfg2.yz, 0, 0));
 		float  wb = (x ? f.x : 1.0 - f.x) * (y ? f.y : 1.0 - f.y);
+		// CHANGED: depth tolerance = COMP_DEPTH_REL (softer upsample, still rejects sky/silhouette taps)
 		// joint-bilateral on DEPTH (inverse-square) AND SURFACE NORMAL. If all four taps disagree the
 		// best match still wins smoothly (no blocky thin objects, no light fringe along silhouettes).
 		float  dz = s.y - zc;
-		float  w  = wb * NormalWeight(Nc, DecodeN(s.zw)) / (dz * dz + zc * zc * 0.0004 + 0.0025);
+		float  w  = wb * NormalWeight(Nc, DecodeN(s.zw)) / (dz * dz + zc * zc * COMP_DEPTH_REL + 0.0025);
 		sum  += s.x * w;
 		wsum += w;
 	}
