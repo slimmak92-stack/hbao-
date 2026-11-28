@@ -324,11 +324,24 @@ static int updateGovernor(const SSAOConfig *c)
 	return gLevel == 0 ? c->quality : 0;
 }
 
+static int gLastQuality = -1;
+
+int  SSAO_GetMode(void)        { return gMode < 0 ? 0 : gMode; }
+void SSAO_SetMode(int mode)    { gMode = mode < 0 ? 0 : (mode > 2 ? 2 : mode); }
+void SSAO_GetStatus(SSAOStatus *o)
+{
+	o->fps = gEma > 0.0f ? 1000.0f / gEma : 0.0f;
+	o->governorLevel = gLevel;
+	o->quality = gLastQuality;
+	o->aoWidth = (int)gHW; o->aoHeight = (int)gHH;
+}
+
 void SSAO_Apply(float nearZ, float farZ, float vwX, float vwY, const SSAOConfig *c)
 {
 	IDirect3DDevice9 *dev = gDev;
 	updateMode(c);
 	int q = updateGovernor(c);
+	gLastQuality = (gMode == 2) ? -1 : q;
 
 	static int frame;
 	if(frame++ == 0 || frame % 1800 == 0)
@@ -376,6 +389,9 @@ void SSAO_Apply(float nearZ, float farZ, float vwX, float vwY, const SSAOConfig 
 	float cf[4]  = { c->normalPower, c->blurSharpness, (float)c->maxRadiusPx, c->fadeDist };
 	float cf2[4] = { c->power, 1.0f / (float)gHW, 1.0f / (float)gHH, (float)gAOScale };
 	float cf3[4] = { smallA, largeA, -1.0f / (R * R), bias };
+	float fl     = c->aoFloor < 0.0f ? 0.0f : (c->aoFloor > 1.0f ? 1.0f : c->aoFloor);
+	float fb     = c->fadeBand < 0.05f ? 0.05f : (c->fadeBand > 1.0f ? 1.0f : c->fadeBand);
+	float cf4[4] = { fl, fb, c->compDepthRel, 0.0f };
 	float dirH[4] = { 1.0f / (float)gHW, 0, 0, 0 };
 	float dirV[4] = { 0, 1.0f / (float)gHH, 0, 0 };
 
@@ -397,6 +413,7 @@ void SSAO_Apply(float nearZ, float farZ, float vwX, float vwY, const SSAOConfig 
 	dev->SetPixelShaderConstantF(2, cf, 1);
 	dev->SetPixelShaderConstantF(3, cf2, 1);
 	dev->SetPixelShaderConstantF(5, cf3, 1);
+	dev->SetPixelShaderConstantF(6, cf4, 1);
 
 	for(int s = 0; s < 3; s++){
 		DWORD f = D3DTEXF_POINT;            // every tap is at a texel centre; also needs no fp filtering

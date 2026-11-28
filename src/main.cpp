@@ -36,6 +36,7 @@
 #include "MemoryMgr.h"
 #include "ssao.h"
 #include "post.h"
+#include "menu.h"
 
 #define DP_INLINE __forceinline
 #define DP_LIKELY(x)   (x)
@@ -72,7 +73,11 @@ static struct {
 	unsigned mask;                               // [BRANCH] folded category flags
 	int ssao; SSAOConfig ssaoCfg;
 	PostConfig postCfg;
+	int menu;                                    // [Menu] enabled
+	MenuConfig menuCfg;
 } cfg;
+
+static char gIniPath[MAX_PATH];
 
 static int
 readInt(const char *section, const char *key, int def, const char *path)
@@ -90,6 +95,7 @@ readConfig(HINSTANCE hInst)
 	GetModuleFileNameA(hInst, path, MAX_PATH);
 	char *dot = strrchr(path, '.');
 	if(dot) strcpy(dot, ".ini"); else strcat(path, ".ini");
+	strcpy(gIniPath, path);
 
 	// -1 = "not set, use global"
 	cfg.global  = readInt("DualPass", "dualPass", 1, path);
@@ -134,6 +140,15 @@ readConfig(HINSTANCE hInst)
 	if(cfg.postCfg.sharpness < 0.0f) cfg.postCfg.sharpness = 0.0f;
 	if(cfg.postCfg.sharpness > 1.0f) cfg.postCfg.sharpness = 1.0f;
 	cfg.postCfg.toggleKey   = readInt("Post", "toggleKey", 121, path);                 // 121 = F10
+	cfg.ssaoCfg.aoFloor     = readInt("AO", "aoFloor", 15, path) / 100.0f;              // percent
+	cfg.ssaoCfg.fadeBand    = readInt("AO", "fadeBand", 55, path) / 100.0f;             // percent of fadeDistance
+	cfg.ssaoCfg.compDepthRel = readInt("AO", "compDepth", 9, path) / 10000.0f;          // 1/10000 units (9 = 0.0009)
+	if(cfg.ssaoCfg.aoFloor < 0.0f) cfg.ssaoCfg.aoFloor = 0.0f;
+	if(cfg.ssaoCfg.aoFloor > 1.0f) cfg.ssaoCfg.aoFloor = 1.0f;
+	if(cfg.ssaoCfg.fadeBand < 0.05f) cfg.ssaoCfg.fadeBand = 0.05f;
+	if(cfg.ssaoCfg.fadeBand > 1.0f)  cfg.ssaoCfg.fadeBand = 1.0f;
+	if(cfg.ssaoCfg.compDepthRel < 0.0001f) cfg.ssaoCfg.compDepthRel = 0.0001f;
+	if(cfg.ssaoCfg.compDepthRel > 0.01f)   cfg.ssaoCfg.compDepthRel = 0.01f;
 	cfg.ssaoCfg.interval    = readInt("AO", "updateInterval", 1, path);
 	if(cfg.ssaoCfg.interval < 0) cfg.ssaoCfg.interval = 0;
 	if(cfg.ssaoCfg.interval > 4) cfg.ssaoCfg.interval = 4;
@@ -142,6 +157,10 @@ readConfig(HINSTANCE hInst)
 	if(cfg.ped < 0)     cfg.ped = cfg.global;
 	if(cfg.grass < 0)   cfg.grass = cfg.global;
 	if(cfg.building < 0) cfg.building = cfg.global;
+	cfg.menu                = readInt("Menu", "menu", 1, path);
+	cfg.menuCfg.toggleKey   = readInt("Menu", "toggleKey", 45, path);                  // 45 = Insert
+	cfg.menuCfg.pauseGame   = readInt("Menu", "pauseGame", 1, path);
+	cfg.menuCfg.scale       = readInt("Menu", "uiScale", 0, path) / 100.0f;            // 0 = auto from the resolution
 	if(cfg.zwriteThreshold < 0) cfg.zwriteThreshold = 0;
 	if(cfg.zwriteThreshold > 255) cfg.zwriteThreshold = 255;
 }
@@ -175,6 +194,13 @@ zwriteOn(void)
 	return z;
 }
 
+static void
+applyMask(void)                                  // called by the menu after it changed the dual-pass flags
+{
+	cfg.mask = (cfg.def ? M_DEF : 0) | (cfg.vehicle ? M_VEH : 0) | (cfg.ped ? M_PED : 0) |
+	           (cfg.grass ? M_GRASS : 0) | (cfg.building ? M_BLDG : 0);
+}
+
 typedef void (__cdecl *DPColourFilterFn)(unsigned c1, unsigned c2);
 static DPColourFilterFn oColourFilter = (DPColourFilterFn)0x703650;
 static void __cdecl myColourFilter(unsigned c1, unsigned c2);
@@ -186,7 +212,21 @@ firstFrameInit(void)
 	DWORD g = *(DWORD*)0xC97B24;
 	gSetState = (DPStateFn)*(DWORD*)(g + 0x20);
 	gGetState = (DPStateFn)*(DWORD*)(g + 0x24);
-	if(cfg.ssao || cfg.postCfg.smaa || cfg.postCfg.sharpen){
+	if(cfg.menu){
+		MenuContext mc;
+		mc.ssaoEnabled = &cfg.ssao;
+		mc.ao = &cfg.ssaoCfg;
+		mc.post = &cfg.postCfg;
+		mc.dpDefault = &cfg.def; mc.dpVehicle = &cfg.vehicle; mc.dpPed = &cfg.ped;
+		mc.dpGrass = &cfg.grass; mc.dpBuilding = &cfg.building;
+		mc.zwriteThreshold = &cfg.zwriteThreshold;
+		mc.dpChanged = applyMask;
+		mc.iniPath = gIniPath;
+		mc.cfg = &cfg.menuCfg;
+		Menu_Init(&mc);
+	}
+	// the colour-filter hook also runs when everything starts disabled, so the menu can switch AO / post on later
+	if(cfg.menu || cfg.ssao || cfg.postCfg.smaa || cfg.postCfg.sharpen){
 		uint32_t prev = PTRFROMCALL(0x704D1E);
 		if(prev != (uint32_t)myColourFilter){
 			oColourFilter = (DPColourFilterFn)prev;
@@ -259,6 +299,8 @@ myColourFilter(unsigned c1, unsigned c2)
 	RwCamera *cam = *(RwCamera**)0xC1703C;
 	if(DP_UNLIKELY(cam == NULL)) return;
 
+	if(cfg.menu) Menu_Frame();                      // installs the EndScene hook once the device exists
+
 	// AFTER the colour filter so the AO is not tinted by it
 	if(cfg.ssao)
 		SSAO_Apply(cam->nearPlane, cam->farPlane, cam->viewWindow.x, cam->viewWindow.y, &cfg.ssaoCfg);
@@ -277,8 +319,7 @@ DllMain(HINSTANCE hInst, DWORD reason, LPVOID)
 
 		DisableThreadLibraryCalls(hInst);           // no per-thread DllMain callbacks
 		readConfig(hInst);
-		cfg.mask = (cfg.def ? M_DEF : 0) | (cfg.vehicle ? M_VEH : 0) | (cfg.ped ? M_PED : 0) |
-		           (cfg.grass ? M_GRASS : 0) | (cfg.building ? M_BLDG : 0);
+		applyMask();
 
 		InjectHook(0x7491C0, myDefaultCallback, PATCH_JUMP);   // default atomics, peds, vehicles, map objects
 		InjectHook(0x5BF8EA, CPlantMgr_Initialise_hook);       // grass

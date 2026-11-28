@@ -16,7 +16,7 @@
 //   PSComp  : depth/normal-aware upsample, pow(power), AO floor, dither, MULTIPLIED onto the backbuffer
 //
 // Stored AO in sAO.R is the RAW visibility (1 = open, 0 = fully occluded). The AO floor is applied only
-// in PSComp, after pow(power), so the final value can never drop below AO_FLOOR.
+// in PSComp, after pow(power), so the final value can never drop below the AO floor (gCfg4.x).
 
 sampler2D sDepth : register(s0);   // INTZ depth texture (point)
 sampler2D sAO    : register(s1);   // AO target: R = ao, G = linear depth, BA = view normal xy (point)
@@ -28,6 +28,7 @@ float4 gCfg  : register(c2);   // x = normal-match exponent, y = blur sharpness,
 float4 gCfg2 : register(c3);   // x = power, y = 1/aoW, z = 1/aoH, w = AO texel size in full-res px (1 or 2)
 float4 gDir  : register(c4);   // blur step in uv units (one AO texel along X or Y)
 float4 gCfg3 : register(c5);   // x = small-scale amount, y = large-scale amount, z = -1/R^2, w = NDotV bias
+float4 gCfg4 : register(c6);   // x = AO floor, y = fade band (fraction of fade distance), z = upsample depth tolerance (relative), w = unused
 float4 gRT   : register(c8);   // VS only: 1/width, 1/height of the current render target
 
 #ifndef NDIR
@@ -37,20 +38,7 @@ float4 gRT   : register(c8);   // VS only: 1/width, 1/height of the current rend
 #define NSTEP 4
 #endif
 
-// ---- Look tuning (overcast) ---------------------------------------------------------------
-// Final AO never goes darker than this (1 = no AO, 0 = black). Applied AFTER pow(power).
-#ifndef AO_FLOOR
-#define AO_FLOOR 0.15
-#endif
-// Width of the distance fade as a fraction of fadeDistance: AO fades out over the last
-// FADE_BAND * fadeDistance (0.35 = narrow, 0.55 = wide and soft).
-#ifndef FADE_BAND
-#define FADE_BAND 0.55
-#endif
-// Depth tolerance of the upsample, relative to depth (was 0.0004). Bigger = softer, still no sky bleed.
-#ifndef COMP_DEPTH_REL
-#define COMP_DEPTH_REL 0.0009
-#endif
+// Look tuning (AO floor, fade band, upsample tolerance) is runtime: gCfg4, set from the ini / in-game menu.
 
 struct VSOut { float4 pos : POSITION; float2 uv : TEXCOORD0; };
 
@@ -225,8 +213,8 @@ float4 PSAO(float2 uv : TEXCOORD0) : COLOR
 
 	float ao = (smallAO * gCfg3.x + largeAO * gCfg3.y) / (nd * NSTEP);
 
-	// distance fade over the last FADE_BAND of the fade distance, smoothstepped: no visible edge of the AO range
-	float fade = saturate((gCfg.w - zc) / (gCfg.w * FADE_BAND));
+	// distance fade over the last gCfg4.y of the fade distance, smoothstepped: no visible edge of the AO range
+	float fade = saturate((gCfg.w - zc) / (gCfg.w * gCfg4.y));
 	fade = fade * fade * (3.0 - 2.0 * fade);
 	float occ = saturate(ao * 2.0) * fade;                      // NVIDIA: saturate(1 - AO*2)
 	return float4(1.0 - occ, zs0, N.xy);                        // raw visibility; floor + power come in PSComp
@@ -297,15 +285,15 @@ float4 PSComp(float2 uv : TEXCOORD0) : COLOR
 		float  wb = (x ? f.x : 1.0 - f.x) * (y ? f.y : 1.0 - f.y);
 		// joint-bilateral on DEPTH (inverse-square) AND SURFACE NORMAL. If all four taps disagree the
 		// best match still wins smoothly (no blocky thin objects, no light fringe along silhouettes).
-		// COMP_DEPTH_REL sets the depth tolerance (relative to depth).
+		// gCfg4.z sets the depth tolerance (relative to depth).
 		float  dz = s.y - zc;
-		float  w  = wb * NormalWeight(Nc, DecodeN(s.zw)) / (dz * dz + zc * zc * COMP_DEPTH_REL + 0.0025);
+		float  w  = wb * NormalWeight(Nc, DecodeN(s.zw)) / (dz * dz + zc * zc * gCfg4.z + 0.0025);
 		sum  += s.x * w;
 		wsum += w;
 	}
 
 	float ao = pow(saturate(sum / wsum), gCfg2.x);     // NVIDIA: pow(AO, PowerExponent) after the blur
-	float v  = AO_FLOOR + (1.0 - AO_FLOOR) * ao;       // floor AFTER the power, so it is a real minimum
+	float v  = gCfg4.x + (1.0 - gCfg4.x) * ao;       // floor AFTER the power, so it is a real minimum
 
 	// Dither against 8-bit banding of smooth AO gradients: triangular distribution, +-1/255.
 	// Fully open pixels (sky, far field, v ~ 1) are left untouched so they do not shimmer.

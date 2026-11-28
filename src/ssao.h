@@ -18,7 +18,21 @@ struct SSAOConfig {
 	int   toggleKey;     // virtual-key code. Press to cycle: AO on -> AO-only debug view -> AO off. 0 = none
 	int   debugView;     // 1 = start in the AO-only debug view
 	int   interval;      // AO is recomputed every N frames (cheap composite every frame). 0 = auto by FPS
+	float aoFloor;       // final AO never darker than this (0 = black allowed, 1 = no AO). Applied after the power
+	float fadeBand;      // width of the distance fade as a fraction of fadeDist (0.05..1)
+	float compDepthRel;  // depth tolerance of the upsample, relative to depth (0.0001..0.01)
 };
+
+// live status / control for the in-game menu
+struct SSAOStatus {
+	float fps;           // smoothed FPS (0 until measured)
+	int   governorLevel; // 0 = configured quality, 1 = stepped down, 2 = governor switched AO off
+	int   quality;       // quality actually rendered (-1 = off)
+	int   aoWidth, aoHeight;
+};
+int  SSAO_GetMode(void);                 // 0 = AO on, 1 = AO-only view, 2 = off
+void SSAO_SetMode(int mode);
+void SSAO_GetStatus(SSAOStatus *out);
 
 void SSAO_Apply(float nearZ, float farZ, float viewWinX, float viewWinY, const SSAOConfig *cfg);
 

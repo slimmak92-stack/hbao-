@@ -3,9 +3,9 @@ workspace "dualpass"
 	location "build"
 	platforms { "x32" }
 
-	includedirs { "src", os.getenv("RWSDK36") }
-	files { "src/*.*" }
-	removefiles { "src/*.hlsl" }
+	includedirs { "src", "src/imgui", os.getenv("RWSDK36") }
+	files { "src/*.*", "src/imgui/*.cpp", "src/imgui/*.h" }   -- Dear ImGui for the in-game menu (see readme.md)
+	removefiles { "src/*.hlsl", "src/imgui/imgui_demo.cpp" }
 
 project "dualpass"
 	kind "SharedLib"
@@ -15,6 +15,7 @@ project "dualpass"
 	characterset "MBCS"
 	buildoptions { "/Zc:threadSafeInit-" }
 	flags { "StaticRuntime" }
+	links { "imm32" }                -- Dear ImGui Win32 backend (IME)
 	-- compile the AO shaders into headers (fxc comes with the Windows SDK)
 	prebuildcommands {
 		'fxc /nologo /O3 /T vs_3_0 /E VSMain /Vn g_vsQuad /Fh ..\\src\\ssao_vs.h ..\\src\\ssao.hlsl',

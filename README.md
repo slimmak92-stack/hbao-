@@ -19,3 +19,14 @@ Don't run this together with skygfx.dll - they patch the same spots.
 
 ## FPS stabilizer (`minFps`)
 When FPS stays under `minFps`, AO steps down to quality 0 (fast HBAO) and then switches off; it returns when there is headroom. With quality 0 there is nothing cheaper, so it goes straight to off. Default is 50 - set it about 10 below your normal FPS, or 0 to disable.
+
+## In-game menu (Dear ImGui)
+Press **Insert** (`[Menu] toggleKey`) in game: sliders for every AO / post / dual-pass setting, applied live. **Save to ini** writes them back (a `dualpass.ini.bak` copy of the original is made once). While the menu is open the game is paused (`pauseGame = 1`) so the mouse does not turn the camera. Log: `dualpass_menu.log`.
+
+Add these files from https://github.com/ocornut/imgui to `src/imgui/` before building (flat, no sub-folders):
+`imgui.cpp imgui.h imgui_draw.cpp imgui_tables.cpp imgui_widgets.cpp imgui_internal.h imconfig.h imstb_rectpack.h imstb_textedit.h imstb_truetype.h`
+and from its `backends/` folder: `imgui_impl_dx9.cpp imgui_impl_dx9.h imgui_impl_win32.cpp imgui_impl_win32.h`.
+Without them the mod still builds, there is just no menu.
+
+AO floor, fade band and the upsample depth tolerance are now runtime values (`aoFloor`, `fadeBand`, `compDepth` in `[AO]`) instead of shader macros.
+
