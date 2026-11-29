@@ -1,3 +1,6 @@
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
 #include "player_reflection.h"
 #include <algorithm>
 #include <cmath>
