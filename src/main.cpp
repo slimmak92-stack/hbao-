@@ -36,6 +36,7 @@
 #include "MemoryMgr.h"
 #include "ssao.h"
 #include "post.h"
+#include "fx.h"
 #include "menu.h"
 
 #define DP_INLINE __forceinline
@@ -73,6 +74,7 @@ static struct {
 	unsigned mask;                               // [BRANCH] folded category flags
 	int ssao; SSAOConfig ssaoCfg;
 	PostConfig postCfg;
+	FXConfig fxCfg;
 	int menu;                                    // [Menu] enabled
 	MenuConfig menuCfg;
 } cfg;
@@ -146,6 +148,23 @@ readConfig(HINSTANCE hInst)
 	cfg.postCfg.sharpness = clampf(readInt("Post", "sharpness", 50, path) / 100.0f, 0.0f, 1.0f);
 	cfg.postCfg.toggleKey = readInt("Post", "toggleKey", 121, path);                   // 121 = F10
 
+	// ---- FX: bloom + depth haze (percent / game units in the ini) ----
+	FXConfig &f = cfg.fxCfg;
+	f.bloom          = readInt("FX", "bloom", 0, path);
+	f.bloomThreshold = clampf(readInt("FX", "bloomThreshold", 65, path) / 100.0f, 0.2f, 1.0f);
+	f.bloomIntensity = clampf(readInt("FX", "bloomIntensity", 45, path) / 100.0f, 0.0f, 2.0f);
+	f.bloomRadius    = clampf(readInt("FX", "bloomRadius", 100, path) / 100.0f, 0.5f, 2.5f);
+	f.haze           = readInt("FX", "haze", 0, path);
+	f.hazeStart      = clampf((float)readInt("FX", "hazeStart", 60, path), 0.0f, 500.0f);
+	f.hazeEnd        = clampf((float)readInt("FX", "hazeEnd", 350, path), 20.0f, 1500.0f);
+	f.hazeStrength   = clampf(readInt("FX", "hazeStrength", 55, path) / 100.0f, 0.0f, 1.0f);
+	f.hazeSky        = clampf(readInt("FX", "hazeSky", 30, path) / 100.0f, 0.0f, 1.0f);
+	f.hazeNight      = clampf(readInt("FX", "hazeNight", 20, path) / 100.0f, 0.0f, 1.0f);
+	f.hazeColor[0]   = clampf(readInt("FX", "hazeR", 62, path) / 100.0f, 0.0f, 1.0f);
+	f.hazeColor[1]   = clampf(readInt("FX", "hazeG", 72, path) / 100.0f, 0.0f, 1.0f);
+	f.hazeColor[2]   = clampf(readInt("FX", "hazeB", 84, path) / 100.0f, 0.0f, 1.0f);
+	f.toggleKey      = readInt("FX", "toggleKey", 122, path);                          // 122 = F11
+
 	// ---- menu ----
 	cfg.menu              = readInt("Menu", "menu", 1, path);
 	cfg.menuCfg.toggleKey = readInt("Menu", "toggleKey", 45, path);                    // 45 = Insert
@@ -206,6 +225,7 @@ firstFrameInit(void)
 		mc.ssaoEnabled = &cfg.ssao;
 		mc.ao = &cfg.ssaoCfg;
 		mc.post = &cfg.postCfg;
+		mc.fx = &cfg.fxCfg;
 		mc.dpDefault = &cfg.def; mc.dpVehicle = &cfg.vehicle; mc.dpPed = &cfg.ped;
 		mc.dpGrass = &cfg.grass; mc.dpBuilding = &cfg.building;
 		mc.zwriteThreshold = &cfg.zwriteThreshold;
@@ -215,7 +235,7 @@ firstFrameInit(void)
 		Menu_Init(&mc);
 	}
 	// the colour-filter hook also runs when everything starts disabled, so the menu can switch AO / post on later
-	if(cfg.menu || cfg.ssao || cfg.postCfg.smaa || cfg.postCfg.sharpen){
+	if(cfg.menu || cfg.ssao || cfg.postCfg.smaa || cfg.postCfg.sharpen || cfg.fxCfg.bloom || cfg.fxCfg.haze){
 		uint32_t prev = PTRFROMCALL(0x704D1E);
 		if(prev != (uint32_t)myColourFilter){
 			oColourFilter = (DPColourFilterFn)prev;
@@ -293,6 +313,8 @@ myColourFilter(unsigned c1, unsigned c2)
 	// AFTER the colour filter so the AO is not tinted by it
 	if(cfg.ssao)
 		SSAO_Apply(cam->nearPlane, cam->farPlane, cam->viewWindow.x, cam->viewWindow.y, &cfg.ssaoCfg);
+	if(cfg.fxCfg.bloom || cfg.fxCfg.haze)           // haze + bloom: after the AO (needs its depth), before SMAA / sharpen
+		Fx_Apply(&cfg.fxCfg, cam->nearPlane, cam->farPlane);
 	if(cfg.postCfg.smaa || cfg.postCfg.sharpen)
 		Post_Apply(&cfg.postCfg);
 }

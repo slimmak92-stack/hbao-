@@ -86,6 +86,7 @@ static ImGuiStyle gBaseStyle;
 // what the config looked like at start / at the last save, for "Revert"
 static SSAOConfig gSnapAO;
 static PostConfig gSnapPost;
+static FXConfig gSnapFX;
 static int gSnapSsao, gSnapDP[6];
 
 static char  gStatus[96];
@@ -148,14 +149,14 @@ static bool hookDirectInput(void)
 // ---------- snapshot / revert ----------
 static void takeSnapshot(void)
 {
-	gSnapAO = *gC.ao; gSnapPost = *gC.post; gSnapSsao = *gC.ssaoEnabled;
+	gSnapAO = *gC.ao; gSnapPost = *gC.post; gSnapFX = *gC.fx; gSnapSsao = *gC.ssaoEnabled;
 	gSnapDP[0] = *gC.dpDefault; gSnapDP[1] = *gC.dpVehicle; gSnapDP[2] = *gC.dpPed;
 	gSnapDP[3] = *gC.dpGrass;   gSnapDP[4] = *gC.dpBuilding; gSnapDP[5] = *gC.zwriteThreshold;
 }
 
 static void revert(void)
 {
-	*gC.ao = gSnapAO; *gC.post = gSnapPost; *gC.ssaoEnabled = gSnapSsao;
+	*gC.ao = gSnapAO; *gC.post = gSnapPost; *gC.fx = gSnapFX; *gC.ssaoEnabled = gSnapSsao;
 	*gC.dpDefault = gSnapDP[0]; *gC.dpVehicle = gSnapDP[1]; *gC.dpPed = gSnapDP[2];
 	*gC.dpGrass = gSnapDP[3];   *gC.dpBuilding = gSnapDP[4]; *gC.zwriteThreshold = gSnapDP[5];
 	gC.dpChanged();
@@ -224,6 +225,21 @@ static void saveIni(void)
 	wI("Post", "smaa", gC.post->smaa);
 	wI("Post", "sharpen", gC.post->sharpen);
 	wI("Post", "sharpness", rnd(gC.post->sharpness * 100.0f));
+
+	const FXConfig &f = *gC.fx;
+	wI("FX", "bloom", f.bloom);
+	wI("FX", "bloomThreshold", rnd(f.bloomThreshold * 100.0f));
+	wI("FX", "bloomIntensity", rnd(f.bloomIntensity * 100.0f));
+	wI("FX", "bloomRadius", rnd(f.bloomRadius * 100.0f));
+	wI("FX", "haze", f.haze);
+	wI("FX", "hazeStart", rnd(f.hazeStart));
+	wI("FX", "hazeEnd", rnd(f.hazeEnd));
+	wI("FX", "hazeStrength", rnd(f.hazeStrength * 100.0f));
+	wI("FX", "hazeSky", rnd(f.hazeSky * 100.0f));
+	wI("FX", "hazeNight", rnd(f.hazeNight * 100.0f));
+	wI("FX", "hazeR", rnd(f.hazeColor[0] * 100.0f));
+	wI("FX", "hazeG", rnd(f.hazeColor[1] * 100.0f));
+	wI("FX", "hazeB", rnd(f.hazeColor[2] * 100.0f));
 
 	wI("DualPass", "dualPassDefault", *gC.dpDefault);
 	wI("DualPass", "dualPassVehicle", *gC.dpVehicle);
@@ -382,6 +398,29 @@ static void tabPost(void)
 	ImGui::TextDisabled("F10 (hotkey) switches the whole post pass off/on to compare.");
 }
 
+static void tabFX(void)
+{
+	FXConfig &f = *gC.fx;
+	Check("Bloom", &f.bloom, "Soft glow around bright things (sky, lights, chrome, water sparkle). Cheap: works on small buffers.");
+	SliderF("Threshold", &f.bloomThreshold, 0.2f, 1.0f, "%.2f", "How bright a pixel must be to glow. Lower = more of the picture glows.");
+	SliderF("Intensity", &f.bloomIntensity, 0.0f, 2.0f, "%.2f", "Strength of the glow. Screen-blended, so it never clips to white.");
+	SliderF("Radius", &f.bloomRadius, 0.5f, 2.5f, "%.2f", "Width of the glow. Above ~1.8 it can look blocky.");
+
+	Header("Depth haze");
+	Check("Depth haze", &f.haze, "Far things fade into a colour. Reads the AO depth, so AO must be on (ssao = 1).");
+	if(!Fx_DepthReady())
+		ImGui::TextColored(ImVec4(1.0f, 0.8f, 0.3f, 1.0f), "No depth yet: turn AO on (needs ssao = 1 at start).");
+	SliderF("Start (m)", &f.hazeStart, 0.0f, 500.0f, "%.0f", "Distance where the haze begins.");
+	SliderF("End (m)", &f.hazeEnd, 20.0f, 1500.0f, "%.0f", "Distance where the haze reaches full strength.");
+	SliderF("Strength", &f.hazeStrength, 0.0f, 1.0f, "%.2f", "Maximum haze amount at the End distance.");
+	SliderF("Sky amount", &f.hazeSky, 0.0f, 1.0f, "%.2f", "How much haze also covers the sky. Raise it if you see a hard line at the horizon.");
+	SliderF("Night level", &f.hazeNight, 0.0f, 1.0f, "%.2f", "Haze brightness at night (the game clock drives it). 1 = same as day, low = no glowing fog in the dark.");
+	ImGui::ColorEdit3("Haze color", f.hazeColor);
+	Tip("Match it to your sky colour near the horizon.");
+	ImGui::Spacing();
+	ImGui::TextDisabled("F11 (hotkey) switches bloom + haze off/on to compare.");
+}
+
 static void tabDual(void)
 {
 	bool ch = false;
@@ -403,14 +442,14 @@ static void tabInfo(void)
 	ImGui::TextDisabled("(frozen while this menu is open)");
 	ImGui::Text("Rendering quality: %d", st.quality);
 	ImGui::Text("AO target: %d x %d", st.aoWidth, st.aoHeight);
-	ImGui::Text("Input block: %s", gInputHooked ? "DirectInput (live)" : "not available -> game paused");
+	ImGui::Text("Input block: %s", gInputHooked ? "DirectInput (live)" : "NOT installed (set pauseGame = 1 if camera turns)");
 
 	Header("Menu");
 	if(ImGui::SliderFloat("UI scale", &gScale, 0.6f, 3.0f, "%.2f")) applyScale(gScale);
 	ImGui::SliderFloat("Cursor speed", &gCursorSpeed, 0.2f, 3.0f, "%.2f");
 	Tip("Menu cursor speed. Lower = more precise sliders.");
 	ImGui::TextDisabled("Open / close: key %d (set in [Menu] toggleKey).", gC.cfg->toggleKey);
-	ImGui::TextDisabled("F9: AO on / AO only / off     F10: post pass on / off");
+	ImGui::TextDisabled("F9: AO on / AO only / off   F10: post pass   F11: bloom + haze");
 }
 
 static void buildUI(void)
@@ -429,6 +468,7 @@ static void buildUI(void)
 		if(ImGui::BeginTabBar("tabs")){
 			if(ImGui::BeginTabItem("AO"))        { tabAO();   ImGui::EndTabItem(); }
 			if(ImGui::BeginTabItem("Post"))      { tabPost(); ImGui::EndTabItem(); }
+			if(ImGui::BeginTabItem("FX"))        { tabFX();   ImGui::EndTabItem(); }
 			if(ImGui::BeginTabItem("Dual pass")) { tabDual(); ImGui::EndTabItem(); }
 			if(ImGui::BeginTabItem("Info"))      { tabInfo(); ImGui::EndTabItem(); }
 			ImGui::EndTabBar();
@@ -467,7 +507,7 @@ static void setOpen(bool open)
 		gMX = (float)(rc.right / 2); gMY = (float)(rc.bottom / 2);
 		rawMouse(true);
 		gBlockInput = gInputHooked;              // the game stops seeing mouse + keyboard
-		if(gC.cfg->pauseGame || !gInputHooked){ gPrevPause = gPauseFlag; gPauseFlag = 1; gPausedByUs = true; }
+		if(gC.cfg->pauseGame){ gPrevPause = gPauseFlag; gPauseFlag = 1; gPausedByUs = true; }
 	}else{
 		rawMouse(false);
 		gBlockInput = false;
@@ -482,14 +522,38 @@ static bool gameIsForeground(void)
 	return pid == GetCurrentProcessId();
 }
 
+// The game (or a server mod) may have its OWN raw-mouse registration. RIDEV_REMOVE would kill it for good and the
+// mouse would be dead after the menu closes. So the previous registration is saved and put back exactly.
+static RAWINPUTDEVICE gPrevRid;
+static bool gHadPrevRid;
+
 static void rawMouse(bool on)
 {
-	RAWINPUTDEVICE rid;
-	rid.usUsagePage = 0x01;                      // generic desktop
-	rid.usUsage     = 0x02;                      // mouse
-	rid.dwFlags     = on ? 0 : RIDEV_REMOVE;
-	rid.hwndTarget  = on ? gWnd : NULL;
-	RegisterRawInputDevices(&rid, 1, sizeof(rid));
+	if(on){
+		gHadPrevRid = false;
+		UINT n = 0;
+		if(GetRegisteredRawInputDevices(NULL, &n, sizeof(RAWINPUTDEVICE)) == (UINT)-1 && n && n <= 32){
+			RAWINPUTDEVICE list[32];
+			UINT got = n;
+			if(GetRegisteredRawInputDevices(list, &got, sizeof(RAWINPUTDEVICE)) != (UINT)-1)
+				for(UINT i = 0; i < got; i++)
+					if(list[i].usUsagePage == 0x01 && list[i].usUsage == 0x02){ gPrevRid = list[i]; gHadPrevRid = true; }
+		}
+		RAWINPUTDEVICE rid;
+		rid.usUsagePage = 0x01;                  // generic desktop
+		rid.usUsage     = 0x02;                  // mouse
+		rid.dwFlags     = 0;
+		rid.hwndTarget  = gWnd;
+		RegisterRawInputDevices(&rid, 1, sizeof(rid));
+	}else{
+		RAWINPUTDEVICE rid;
+		if(gHadPrevRid) rid = gPrevRid;          // give the game its own registration back
+		else{
+			rid.usUsagePage = 0x01; rid.usUsage = 0x02;
+			rid.dwFlags = RIDEV_REMOVE; rid.hwndTarget = NULL;
+		}
+		RegisterRawInputDevices(&rid, 1, sizeof(rid));
+	}
 }
 
 // Raw mouse -> ImGui. Buttons and the wheel go in as QUEUED events right when they happen (a click that is
@@ -659,6 +723,6 @@ void Menu_Frame(void)
 	Patch(&vt[17], (void*)hkPresent);
 	gHooked = true;
 	gInputHooked = hookDirectInput();
-	LOG("menu hooks installed (toggle key %d, live input block %s)", gC.cfg->toggleKey, gInputHooked ? "on" : "OFF -> pause fallback");
+	LOG("menu hooks installed (toggle key %d, live input block %s)", gC.cfg->toggleKey, gInputHooked ? "on" : "OFF");
 }
 #endif // DP_MENU

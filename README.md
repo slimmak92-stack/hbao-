@@ -12,6 +12,12 @@ Add three files from https://github.com/iryoku/smaa to `src/` before building: `
 ## Build on GitHub
 Upload this folder to a repo (keep `.github/workflows/main.yml`), run the "main" workflow, download the `dualpass` artifact (dualpass.asi + dualpass.ini).
 
+## Bloom + depth haze (`[FX]`)
+- **Bloom** (`bloom = 1`): soft glow around bright things. Frame is shrunk to half size, bright parts go to quarter size, blurred, then screen-blended back. No full-size copy, so it is cheap.
+- **Depth haze** (`haze = 1`): far things fade into a colour (`hazeR/G/B`) between `hazeStart` and `hazeEnd`. It reads the AO depth, so **AO must be on** (`ssao = 1`). The colour dims at night by the game clock (`hazeNight`). If you see a hard line at the horizon, raise `hazeSky` or match the colour to your sky.
+- F11 toggles both. Log: `dualpass_fx.log`. Game antialiasing must be off.
+- If your GitHub workflow compiles shaders itself, add `fx.hlsl` there too: entries `VSMain`/`g_vsFx`, `PSBright`/`g_psFxBright`, `PSBlur`/`g_psFxBlur`, `PSBloom`/`g_psFxBloom`, `PSHaze`/`g_psFxHaze`, headers `fx_vs.h fx_ps_bright.h fx_ps_blur.h fx_ps_bloom.h fx_ps_haze.h`.
+
 ## Sharpen
 `sharpen = 1` in `[Post]` adds contrast adaptive sharpening (AMD FidelityFX CAS style) after SMAA, with `sharpness = 0-100`. It needs no extra files and works even with `smaa = 0`. F10 toggles the whole post pass so you can compare.
 

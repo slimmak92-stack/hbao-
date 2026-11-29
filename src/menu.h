@@ -3,6 +3,7 @@
 // Needs the Dear ImGui files in src\imgui\ (see readme.md). Without them the mod still builds and the menu is simply absent.
 #include "ssao.h"
 #include "post.h"
+#include "fx.h"
 
 struct MenuConfig {
 	int   toggleKey;   // virtual-key code, 0 = menu disabled. Default 45 = Insert
@@ -17,6 +18,7 @@ struct MenuContext {
 	int *ssaoEnabled;
 	SSAOConfig *ao;
 	PostConfig *post;
+	FXConfig *fx;
 	int *dpDefault, *dpVehicle, *dpPed, *dpGrass, *dpBuilding;
 	int *zwriteThreshold;
 	void (*dpChanged)(void);     // call after the dual-pass flags changed (rebuilds the category mask)
