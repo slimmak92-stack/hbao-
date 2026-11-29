@@ -21,6 +21,7 @@ struct SSAOConfig {
 	float aoFloor;       // final AO never darker than this (0 = black allowed, 1 = no AO). Applied after the power
 	float fadeBand;      // width of the distance fade as a fraction of fadeDist (0.05..1)
 	float compDepthRel;  // depth tolerance of the upsample, relative to depth (0.0001..0.01)
+	float aoTint;        // 0..1 cool tint of the shade (reds darken a bit more than blues). 0 = neutral grey AO
 };
 
 // live status / control for the in-game menu
@@ -33,6 +34,7 @@ struct SSAOStatus {
 int  SSAO_GetMode(void);                 // 0 = AO on, 1 = AO-only view, 2 = off
 void SSAO_SetMode(int mode);
 void SSAO_GetStatus(SSAOStatus *out);
+void SSAO_SetTuning(int on);             // 1 = menu is open: the FPS governor is frozen at the configured quality
 
 void SSAO_Apply(float nearZ, float farZ, float viewWinX, float viewWinY, const SSAOConfig *cfg);
 

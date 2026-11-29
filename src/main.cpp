@@ -88,6 +88,12 @@ readInt(const char *section, const char *key, int def, const char *path)
 	return atoi(buf);
 }
 
+static float
+clampf(float v, float lo, float hi) { return v < lo ? lo : (v > hi ? hi : v); }
+
+static int
+clampi(int v, int lo, int hi) { return v < lo ? lo : (v > hi ? hi : v); }
+
 static void
 readConfig(HINSTANCE hInst)
 {
@@ -97,72 +103,55 @@ readConfig(HINSTANCE hInst)
 	if(dot) strcpy(dot, ".ini"); else strcat(path, ".ini");
 	strcpy(gIniPath, path);
 
-	// -1 = "not set, use global"
+	// ---- dual pass (-1 = "not set, use global") ----
 	cfg.global  = readInt("DualPass", "dualPass", 1, path);
 	cfg.def     = readInt("DualPass", "dualPassDefault", -1, path);
 	cfg.vehicle = readInt("DualPass", "dualPassVehicle", -1, path);
 	cfg.ped     = readInt("DualPass", "dualPassPed", -1, path);
 	cfg.grass   = readInt("DualPass", "dualPassGrass", -1, path);
 	cfg.building = readInt("DualPass", "dualPassBuilding", -1, path);
-	cfg.zwriteThreshold = readInt("DualPass", "zwriteThreshold", 128, path);
-	cfg.ssao          = readInt("AO", "ssao", 0, path);
-	cfg.ssaoCfg.quality     = readInt("AO", "quality", 1, path);
-	if(cfg.ssaoCfg.quality < 0) cfg.ssaoCfg.quality = 0;
-	if(cfg.ssaoCfg.quality > 2) cfg.ssaoCfg.quality = 2;
-	cfg.ssaoCfg.radius      = readInt("AO", "radius", 15, path) / 10.0f;
-	cfg.ssaoCfg.intensity   = readInt("AO", "intensity", 100, path) / 100.0f;
-	cfg.ssaoCfg.power       = readInt("AO", "power", 200, path) / 100.0f;
-	cfg.ssaoCfg.bias        = readInt("AO", "bias", 20, path) / 100.0f;
-	cfg.ssaoCfg.smallScale  = readInt("AO", "smallScale", 100, path) / 100.0f;
-	cfg.ssaoCfg.largeScale  = readInt("AO", "largeScale", 100, path) / 100.0f;
-	cfg.ssaoCfg.blurSharpness = readInt("AO", "blurSharpness", 16, path) * 1.0f;
-	cfg.ssaoCfg.normalPower   = readInt("AO", "normalPower", 8, path) * 1.0f;
-	if(cfg.ssaoCfg.normalPower < 1.0f)  cfg.ssaoCfg.normalPower = 1.0f;
-	if(cfg.ssaoCfg.normalPower > 32.0f) cfg.ssaoCfg.normalPower = 32.0f;
-	if(cfg.ssaoCfg.power < 1.0f) cfg.ssaoCfg.power = 1.0f;
-	if(cfg.ssaoCfg.power > 4.0f) cfg.ssaoCfg.power = 4.0f;
-	if(cfg.ssaoCfg.bias  < 0.0f) cfg.ssaoCfg.bias  = 0.0f;
-	if(cfg.ssaoCfg.bias  > 0.5f) cfg.ssaoCfg.bias  = 0.5f;
-	if(cfg.ssaoCfg.smallScale < 0.0f) cfg.ssaoCfg.smallScale = 0.0f;
-	if(cfg.ssaoCfg.smallScale > 2.0f) cfg.ssaoCfg.smallScale = 2.0f;
-	if(cfg.ssaoCfg.largeScale < 0.0f) cfg.ssaoCfg.largeScale = 0.0f;
-	if(cfg.ssaoCfg.largeScale > 2.0f) cfg.ssaoCfg.largeScale = 2.0f;
-	if(cfg.ssaoCfg.blurSharpness < 0.0f)  cfg.ssaoCfg.blurSharpness = 0.0f;
-	if(cfg.ssaoCfg.blurSharpness > 16.0f) cfg.ssaoCfg.blurSharpness = 16.0f;
-	cfg.ssaoCfg.fadeDist    = (float)readInt("AO", "fadeDistance", 60, path);
-	cfg.ssaoCfg.maxRadiusPx = readInt("AO", "maxRadiusPx", 48, path);
-	cfg.ssaoCfg.minFps      = (float)readInt("AO", "minFps", 45, path);
-	cfg.ssaoCfg.toggleKey   = readInt("AO", "toggleKey", 120, path);   // 120 = F9
-	cfg.ssaoCfg.debugView   = readInt("AO", "debugView", 0, path);
-	cfg.postCfg.smaa        = readInt("Post", "smaa", 0, path);
-	cfg.postCfg.sharpen     = readInt("Post", "sharpen", 0, path);
-	cfg.postCfg.sharpness   = readInt("Post", "sharpness", 50, path) / 100.0f;
-	if(cfg.postCfg.sharpness < 0.0f) cfg.postCfg.sharpness = 0.0f;
-	if(cfg.postCfg.sharpness > 1.0f) cfg.postCfg.sharpness = 1.0f;
-	cfg.postCfg.toggleKey   = readInt("Post", "toggleKey", 121, path);                 // 121 = F10
-	cfg.ssaoCfg.aoFloor     = readInt("AO", "aoFloor", 15, path) / 100.0f;              // percent
-	cfg.ssaoCfg.fadeBand    = readInt("AO", "fadeBand", 55, path) / 100.0f;             // percent of fadeDistance
-	cfg.ssaoCfg.compDepthRel = readInt("AO", "compDepth", 9, path) / 10000.0f;          // 1/10000 units (9 = 0.0009)
-	if(cfg.ssaoCfg.aoFloor < 0.0f) cfg.ssaoCfg.aoFloor = 0.0f;
-	if(cfg.ssaoCfg.aoFloor > 1.0f) cfg.ssaoCfg.aoFloor = 1.0f;
-	if(cfg.ssaoCfg.fadeBand < 0.05f) cfg.ssaoCfg.fadeBand = 0.05f;
-	if(cfg.ssaoCfg.fadeBand > 1.0f)  cfg.ssaoCfg.fadeBand = 1.0f;
-	if(cfg.ssaoCfg.compDepthRel < 0.0001f) cfg.ssaoCfg.compDepthRel = 0.0001f;
-	if(cfg.ssaoCfg.compDepthRel > 0.01f)   cfg.ssaoCfg.compDepthRel = 0.01f;
-	cfg.ssaoCfg.interval    = readInt("AO", "updateInterval", 1, path);
-	if(cfg.ssaoCfg.interval < 0) cfg.ssaoCfg.interval = 0;
-	if(cfg.ssaoCfg.interval > 4) cfg.ssaoCfg.interval = 4;
-	if(cfg.def < 0)     cfg.def = cfg.global;
-	if(cfg.vehicle < 0) cfg.vehicle = cfg.global;
-	if(cfg.ped < 0)     cfg.ped = cfg.global;
-	if(cfg.grass < 0)   cfg.grass = cfg.global;
+	if(cfg.def < 0)      cfg.def = cfg.global;
+	if(cfg.vehicle < 0)  cfg.vehicle = cfg.global;
+	if(cfg.ped < 0)      cfg.ped = cfg.global;
+	if(cfg.grass < 0)    cfg.grass = cfg.global;
 	if(cfg.building < 0) cfg.building = cfg.global;
-	cfg.menu                = readInt("Menu", "menu", 1, path);
-	cfg.menuCfg.toggleKey   = readInt("Menu", "toggleKey", 45, path);                  // 45 = Insert
-	cfg.menuCfg.pauseGame   = readInt("Menu", "pauseGame", 1, path);
-	cfg.menuCfg.scale       = readInt("Menu", "uiScale", 0, path) / 100.0f;            // 0 = auto from the resolution
-	if(cfg.zwriteThreshold < 0) cfg.zwriteThreshold = 0;
-	if(cfg.zwriteThreshold > 255) cfg.zwriteThreshold = 255;
+	cfg.zwriteThreshold = clampi(readInt("DualPass", "zwriteThreshold", 128, path), 0, 255);
+
+	// ---- AO (every value is clamped to the same range the in-game menu uses) ----
+	SSAOConfig &a = cfg.ssaoCfg;
+	cfg.ssao        = readInt("AO", "ssao", 0, path);
+	a.quality       = clampi(readInt("AO", "quality", 1, path), 0, 2);
+	a.radius        = readInt("AO", "radius", 15, path) / 10.0f;
+	a.intensity     = readInt("AO", "intensity", 100, path) / 100.0f;
+	a.power         = clampf(readInt("AO", "power", 200, path) / 100.0f, 1.0f, 4.0f);
+	a.bias          = clampf(readInt("AO", "bias", 20, path) / 100.0f, 0.0f, 0.5f);
+	a.smallScale    = clampf(readInt("AO", "smallScale", 100, path) / 100.0f, 0.0f, 2.0f);
+	a.largeScale    = clampf(readInt("AO", "largeScale", 100, path) / 100.0f, 0.0f, 2.0f);
+	a.blurSharpness = clampf((float)readInt("AO", "blurSharpness", 16, path), 0.0f, 16.0f);
+	a.normalPower   = clampf((float)readInt("AO", "normalPower", 8, path), 1.0f, 32.0f);
+	a.fadeDist      = (float)readInt("AO", "fadeDistance", 60, path);
+	a.maxRadiusPx   = readInt("AO", "maxRadiusPx", 48, path);
+	a.minFps        = (float)readInt("AO", "minFps", 45, path);
+	a.toggleKey     = readInt("AO", "toggleKey", 120, path);                           // 120 = F9
+	a.debugView     = readInt("AO", "debugView", 0, path);
+	a.aoFloor       = clampf(readInt("AO", "aoFloor", 15, path) / 100.0f, 0.0f, 1.0f);       // percent
+	a.fadeBand      = clampf(readInt("AO", "fadeBand", 55, path) / 100.0f, 0.05f, 1.0f);     // percent of fadeDistance
+	a.compDepthRel  = clampf(readInt("AO", "compDepth", 9, path) / 10000.0f, 0.0001f, 0.01f); // 1/10000 units
+	a.aoTint        = clampf(readInt("AO", "aoTint", 30, path) / 100.0f, 0.0f, 1.0f);        // percent
+	a.interval      = clampi(readInt("AO", "updateInterval", 1, path), 0, 4);
+
+	// ---- post ----
+	cfg.postCfg.smaa      = readInt("Post", "smaa", 0, path);
+	cfg.postCfg.sharpen   = readInt("Post", "sharpen", 0, path);
+	cfg.postCfg.sharpness = clampf(readInt("Post", "sharpness", 50, path) / 100.0f, 0.0f, 1.0f);
+	cfg.postCfg.toggleKey = readInt("Post", "toggleKey", 121, path);                   // 121 = F10
+
+	// ---- menu ----
+	cfg.menu              = readInt("Menu", "menu", 1, path);
+	cfg.menuCfg.toggleKey = readInt("Menu", "toggleKey", 45, path);                    // 45 = Insert
+	cfg.menuCfg.pauseGame = readInt("Menu", "pauseGame", 0, path);                     // 0 = live (default), 1 = freeze the game
+	cfg.menuCfg.scale     = readInt("Menu", "uiScale", 0, path) / 100.0f;              // 0 = auto from the resolution
+	cfg.menuCfg.cursorSpeed = clampf(readInt("Menu", "cursorSpeed", 100, path) / 100.0f, 0.2f, 3.0f);
 }
 
 

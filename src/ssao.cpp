@@ -65,7 +65,8 @@ static IDirect3DTexture9 *gRandTex;         // NVIDIA's 4x4 random jitter table 
 
 static IDirect3DTexture9      *gDepthTex, *gTexA, *gTexB;
 static IDirect3DSurface9      *gDepthSurf, *gSurfA, *gSurfB;
-static IDirect3DStateBlock9   *gSB;
+static IDirect3DStateBlock9   *gSB;          // fallback only: D3DSBT_ALL Capture/Apply is slow, the light save below is used normally
+static bool gLiteBad;                       // the device refused the Get* calls -> use the state block
 static IDirect3DVertexShader9 *gVS;
 static IDirect3DPixelShader9  *gPSAO[3], *gPSBlur, *gPSComp;
 static IDirect3DVertexDeclaration9 *gDecl;
@@ -240,9 +241,74 @@ static bool ensureResources(IDirect3DDevice9 *dev)
 		return false;
 	if(!gSurfA) gTexA->GetSurfaceLevel(0, &gSurfA);
 	if(!gSurfB) gTexB->GetSurfaceLevel(0, &gSurfB);
-	if(!gSB && FAILED(dev->CreateStateBlock(D3DSBT_ALL, &gSB)))
+	if(gLiteBad && !gSB && FAILED(dev->CreateStateBlock(D3DSBT_ALL, &gSB)))
 		return false;
-	return gDepthTex && gSurfA && gSurfB && gSB;
+	return gDepthTex && gSurfA && gSurfB && (!gLiteBad || gSB);
+}
+
+
+// ---------- light state save / restore (replaces the per-frame D3DSBT_ALL state block) ----------
+// Only the states this pass really touches are saved: 11 render states, 3 sampler stages, 3 textures, shaders,
+// declaration, stream 0, the shader constants we overwrite and the viewport. Far cheaper on the CPU than
+// Capture()/Apply() of everything. If the device refuses a Get* call (pure device) liteSave() fails before
+// anything was changed and the caller falls back to the state block.
+static const D3DRENDERSTATETYPE kAORS[11] = { D3DRS_ZENABLE, D3DRS_ZWRITEENABLE, D3DRS_ALPHATESTENABLE, D3DRS_STENCILENABLE,
+	D3DRS_FOGENABLE, D3DRS_SCISSORTESTENABLE, D3DRS_CULLMODE, D3DRS_COLORWRITEENABLE, D3DRS_ALPHABLENDENABLE,
+	D3DRS_SRCBLEND, D3DRS_DESTBLEND };
+static const D3DSAMPLERSTATETYPE kAOSS[5] = { D3DSAMP_MINFILTER, D3DSAMP_MAGFILTER, D3DSAMP_MIPFILTER, D3DSAMP_ADDRESSU, D3DSAMP_ADDRESSV };
+
+struct AOState {
+	DWORD rs[11], ss[3][5];
+	IDirect3DBaseTexture9 *tex[3];
+	IDirect3DVertexShader9 *vs;
+	IDirect3DPixelShader9 *ps;
+	IDirect3DVertexDeclaration9 *decl;
+	DWORD fvf;
+	IDirect3DVertexBuffer9 *vb; UINT off, stride;
+	float vc8[4], pc[7][4];
+	D3DVIEWPORT9 vp;
+};
+
+static void aoRelease(AOState &s)
+{
+	for(int i = 0; i < 3; i++) REL(s.tex[i]);
+	REL(s.vs); REL(s.ps); REL(s.decl); REL(s.vb);
+}
+
+static bool aoSave(IDirect3DDevice9 *dev, AOState &s)
+{
+	memset(&s, 0, sizeof(s));
+	bool ok = true;
+	for(int i = 0; i < 11 && ok; i++) ok = SUCCEEDED(dev->GetRenderState(kAORS[i], &s.rs[i]));
+	for(int st = 0; st < 3 && ok; st++)
+		for(int i = 0; i < 5 && ok; i++) ok = SUCCEEDED(dev->GetSamplerState(st, kAOSS[i], &s.ss[st][i]));
+	for(int i = 0; i < 3 && ok; i++) ok = SUCCEEDED(dev->GetTexture(i, &s.tex[i]));
+	ok = ok && SUCCEEDED(dev->GetVertexShader(&s.vs));
+	ok = ok && SUCCEEDED(dev->GetPixelShader(&s.ps));
+	ok = ok && SUCCEEDED(dev->GetVertexDeclaration(&s.decl));
+	ok = ok && SUCCEEDED(dev->GetFVF(&s.fvf));
+	ok = ok && SUCCEEDED(dev->GetStreamSource(0, &s.vb, &s.off, &s.stride));
+	ok = ok && SUCCEEDED(dev->GetVertexShaderConstantF(8, s.vc8, 1));
+	ok = ok && SUCCEEDED(dev->GetPixelShaderConstantF(0, &s.pc[0][0], 7));
+	ok = ok && SUCCEEDED(dev->GetViewport(&s.vp));
+	if(!ok) aoRelease(s);
+	return ok;
+}
+
+static void aoRestore(IDirect3DDevice9 *dev, AOState &s)
+{
+	for(int i = 0; i < 11; i++) dev->SetRenderState(kAORS[i], s.rs[i]);
+	for(int st = 0; st < 3; st++)
+		for(int i = 0; i < 5; i++) dev->SetSamplerState(st, kAOSS[i], s.ss[st][i]);
+	for(int i = 0; i < 3; i++) dev->SetTexture(i, s.tex[i]);
+	dev->SetVertexShader(s.vs);
+	dev->SetPixelShader(s.ps);
+	if(s.fvf) dev->SetFVF(s.fvf); else dev->SetVertexDeclaration(s.decl);
+	dev->SetStreamSource(0, s.vb, s.off, s.stride);
+	dev->SetVertexShaderConstantF(8, s.vc8, 1);
+	dev->SetPixelShaderConstantF(0, &s.pc[0][0], 7);
+	dev->SetViewport(&s.vp);
+	aoRelease(s);
 }
 
 static void drawQuad(IDirect3DDevice9 *dev)
@@ -266,6 +332,8 @@ static void updateMode(const SSAOConfig *c)
 {
 	if(gMode < 0) gMode = c->debugView ? 1 : 0;
 	if(!c->toggleKey) return;
+	static unsigned poll;
+	if((poll++ % 3) != 0) return;            // a key press lasts far longer than 3 frames
 	bool down = (GetAsyncKeyState(c->toggleKey) & 0x8000) != 0;
 	if(down && !gKeyWasDown){
 		DWORD pid = 0;
@@ -284,6 +352,7 @@ static float gEma;                          // smoothed frame time, ms
 static int   gLevel;                        // 0 = configured quality, then lowest quality, then off
 static int   gCooldown, gSinceChange, gUpCooldown = 1800;
 static bool  gLastWasUp;
+static volatile int gTuning;                // 1 while the in-game menu is open
 
 // returns the quality to render with (0..2) or -1 = AO off.
 // Step-down order: configured quality -> quality 0 (fast HBAO) -> off. Quality 0 goes straight to off.
@@ -299,6 +368,8 @@ static int updateGovernor(const SSAOConfig *c)
 		if(dt < 250.0f) gEma = gEma == 0.0f ? dt : gEma * 0.95f + dt * 0.05f;   // ignore pauses/loading
 	}
 	gLast = now;
+
+	if(gTuning){ gLevel = 0; gCooldown = 300; return c->quality; }   // menu open: never step the AO down under the user's hands
 
 	int maxLv = c->quality > 0 ? 2 : 1;
 	if(c->minFps > 0.0f && gEma > 0.0f){
@@ -327,6 +398,7 @@ static int updateGovernor(const SSAOConfig *c)
 static int gLastQuality = -1;
 
 int  SSAO_GetMode(void)        { return gMode < 0 ? 0 : gMode; }
+void SSAO_SetTuning(int on)    { gTuning = on; }
 void SSAO_SetMode(int mode)    { gMode = mode < 0 ? 0 : (mode > 2 ? 2 : mode); }
 void SSAO_GetStatus(SSAOStatus *o)
 {
@@ -376,7 +448,18 @@ void SSAO_Apply(float nearZ, float farZ, float vwX, float vwY, const SSAOConfig 
 	IDirect3DSurface9 *oldRT = NULL, *oldDS = NULL;
 	dev->GetRenderTarget(0, &oldRT);
 	dev->GetDepthStencilSurface(&oldDS);
-	gSB->Capture();                         // RenderWare caches states, so restore them exactly
+	AOState ls;                             // RenderWare caches states, so restore them exactly
+	bool lite = false;
+	if(!gLiteBad){
+		lite = aoSave(dev, ls);
+		if(!lite){
+			gLiteBad = true;                // fall back to the full state block from the next frame on
+			LOG("AO: light state save not supported here, using the full state block");
+			REL(oldRT); REL(oldDS);
+			return;
+		}
+	}else
+		gSB->Capture();
 
 	float pr[4]  = { nearZ * farZ, farZ, farZ - nearZ, c->radius };
 	float vw[4]  = { vwX, vwY, 1.0f / (float)gW, 1.0f / (float)gH };
@@ -391,7 +474,8 @@ void SSAO_Apply(float nearZ, float farZ, float vwX, float vwY, const SSAOConfig 
 	float cf3[4] = { smallA, largeA, -1.0f / (R * R), bias };
 	float fl     = c->aoFloor < 0.0f ? 0.0f : (c->aoFloor > 1.0f ? 1.0f : c->aoFloor);
 	float fb     = c->fadeBand < 0.05f ? 0.05f : (c->fadeBand > 1.0f ? 1.0f : c->fadeBand);
-	float cf4[4] = { fl, fb, c->compDepthRel, 0.0f };
+	float tint   = c->aoTint < 0.0f ? 0.0f : (c->aoTint > 1.0f ? 1.0f : c->aoTint);
+	float cf4[4] = { fl, fb, c->compDepthRel, tint };
 	float dirH[4] = { 1.0f / (float)gHW, 0, 0, 0 };
 	float dirV[4] = { 0, 1.0f / (float)gHH, 0, 0 };
 
@@ -488,7 +572,8 @@ void SSAO_Apply(float nearZ, float farZ, float vwX, float vwY, const SSAOConfig 
 	dev->SetTexture(2, NULL);
 	dev->SetRenderTarget(0, oldRT);
 	dev->SetDepthStencilSurface(oldDS);     // already our INTZ surface, hook passes it through
-	gSB->Apply();
+	if(lite) aoRestore(dev, ls);
+	else     gSB->Apply();
 	REL(oldRT);
 	REL(oldDS);
 }

@@ -15,7 +15,7 @@ project "dualpass"
 	characterset "MBCS"
 	buildoptions { "/Zc:threadSafeInit-" }
 	flags { "StaticRuntime" }
-	links { "imm32" }                -- Dear ImGui Win32 backend (IME)
+	links { "imm32", "dinput8", "dxguid" }   -- Dear ImGui Win32 backend (IME) + DirectInput (blocks game input while the menu is open)
 	-- compile the AO shaders into headers (fxc comes with the Windows SDK)
 	prebuildcommands {
 		'fxc /nologo /O3 /T vs_3_0 /E VSMain /Vn g_vsQuad /Fh ..\\src\\ssao_vs.h ..\\src\\ssao.hlsl',

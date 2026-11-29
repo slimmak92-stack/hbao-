@@ -6,8 +6,10 @@
 
 struct MenuConfig {
 	int   toggleKey;   // virtual-key code, 0 = menu disabled. Default 45 = Insert
-	int   pauseGame;   // 1 = pause the game while the menu is open (blocks mouse look / player input, freezes the frame for tuning)
+	int   pauseGame;   // 0 = LIVE: the game keeps running, mouse + keyboard are blocked from the game while the menu is open
+	                   // 1 = also freeze the game logic (old behaviour). Live mode falls back to this if input blocking can't be installed
 	float scale;       // UI scale, 0 = automatic from the screen height
+	float cursorSpeed; // menu cursor speed multiplier (raw mouse deltas x this), 1 = 1:1
 };
 
 // everything the menu edits lives in main.cpp's config; these are pointers to it

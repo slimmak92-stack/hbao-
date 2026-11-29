@@ -28,7 +28,7 @@ float4 gCfg  : register(c2);   // x = normal-match exponent, y = blur sharpness,
 float4 gCfg2 : register(c3);   // x = power, y = 1/aoW, z = 1/aoH, w = AO texel size in full-res px (1 or 2)
 float4 gDir  : register(c4);   // blur step in uv units (one AO texel along X or Y)
 float4 gCfg3 : register(c5);   // x = small-scale amount, y = large-scale amount, z = -1/R^2, w = NDotV bias
-float4 gCfg4 : register(c6);   // x = AO floor, y = fade band (fraction of fade distance), z = upsample depth tolerance (relative), w = unused
+float4 gCfg4 : register(c6);   // x = AO floor, y = fade band (fraction of fade distance), z = upsample depth tolerance (relative), w = AO tint 0..1
 float4 gRT   : register(c8);   // VS only: 1/width, 1/height of the current render target
 
 #ifndef NDIR
@@ -300,5 +300,9 @@ float4 PSComp(float2 uv : TEXCOORD0) : COLOR
 	float2 pix = uv / gView.zw;
 	float  tri = IGN(pix) + IGN(pix + 5.588238) - 1.0;
 	v = (v > 0.9995) ? 1.0 : saturate(v + tri * (1.0 / 255.0));
-	return float4(v, v, v, 1);
+
+	// Cool tint: the shade of a crevice is lit by the blue sky, not by the warm sun, so red/green darken a
+	// little more than blue. gCfg4.w = 0 gives plain grey AO. Fully open pixels (v = 1) stay untouched.
+	float3 occ = (1.0 - v) * lerp(float3(1.0, 1.0, 1.0), float3(1.07, 1.0, 0.86), gCfg4.w);
+	return float4(saturate(1.0 - occ), 1);
 }
