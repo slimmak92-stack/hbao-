@@ -73,38 +73,40 @@ jobs:
           ) else (
             echo SMAA files not found in src, building without SMAA
           )
-          rem ---- D3D11 backend: fixed-function + utility shaders (SM5) ----
-          fxc /nologo /O3 /T vs_5_0 /E vs_ffp_3d /Vn kFfp3dVS /Fh src\display\shaders\ffp_3d_vs_bc.h src\display\shaders\d3d11_ffp.hlsl || exit /b 1
-          fxc /nologo /O3 /T vs_5_0 /E vs_ffp_3d_inst /Vn kFfp3dInstVS /Fh src\display\shaders\ffp_3d_inst_vs_bc.h src\display\shaders\d3d11_ffp.hlsl || exit /b 1
-          fxc /nologo /O3 /T vs_5_0 /E vs_ffp_2d /Vn kFfp2dVS /Fh src\display\shaders\ffp_2d_vs_bc.h src\display\shaders\d3d11_ffp.hlsl || exit /b 1
-          fxc /nologo /O3 /T vs_5_0 /E vs_ffp_2d_batch /Vn kFfp2dBatchVS /Fh src\display\shaders\ffp_2d_batch_vs_bc.h src\display\shaders\d3d11_ffp.hlsl || exit /b 1
-          fxc /nologo /O3 /T ps_5_0 /E ps_ffp /Vn kFfpPS /Fh src\display\shaders\ffp_ps_bc.h src\display\shaders\d3d11_ffp.hlsl || exit /b 1
-          fxc /nologo /O3 /T ps_5_0 /E ps_ffp_1tex_fast /Vn kFfp1TexFastPS /Fh src\display\shaders\ffp_1tex_fast_ps_bc.h src\display\shaders\d3d11_ffp.hlsl || exit /b 1
-          fxc /nologo /O3 /T ps_5_0 /E ps_ffp_1tex_fog_at /Vn kFfp1TexFogAtPS /Fh src\display\shaders\ffp_1tex_fog_at_ps_bc.h src\display\shaders\d3d11_ffp.hlsl || exit /b 1
-          fxc /nologo /O3 /T ps_5_0 /E ps_ffp_notex /Vn kFfpNoTexPS /Fh src\display\shaders\ffp_notex_ps_bc.h src\display\shaders\d3d11_ffp.hlsl || exit /b 1
-          fxc /nologo /O3 /T ps_5_0 /E ps_ffp_2d_batch /Vn kFfp2dBatchPS /Fh src\display\shaders\ffp_2d_batch_ps_bc.h src\display\shaders\d3d11_ffp.hlsl || exit /b 1
-          fxc /nologo /O3 /T vs_5_0 /E vs_blit /Vn kUtilBlitVS /Fh src\display\shaders\util_blit_vs_bc.h src\display\shaders\d3d11_ffp.hlsl || exit /b 1
-          fxc /nologo /O3 /T ps_5_0 /E ps_blit /Vn kUtilBlitPS /Fh src\display\shaders\util_blit_ps_bc.h src\display\shaders\d3d11_ffp.hlsl || exit /b 1
-          fxc /nologo /O3 /T vs_5_0 /E vs_clear /Vn kUtilClearVS /Fh src\display\shaders\util_clear_vs_bc.h src\display\shaders\d3d11_ffp.hlsl || exit /b 1
-          fxc /nologo /O3 /T ps_5_0 /E ps_clear /Vn kUtilClearPS /Fh src\display\shaders\util_clear_ps_bc.h src\display\shaders\d3d11_ffp.hlsl || exit /b 1
-          fxc /nologo /O3 /T vs_5_0 /E vs_blit /Vn kBlitVS /Fh src\display\shaders\blit_bc.h src\display\shaders\d3d11_ffp.hlsl || exit /b 1
-          fxc /nologo /O3 /T ps_5_0 /E ps_simple_blit /Vn kSimpleBlitPS /Fh src\display\shaders\simple_blit_ps_bc.h src\display\shaders\d3d11_ffp.hlsl || exit /b 1
-          rem ---- presenter: depth pyramid + player material ----
-          fxc /nologo /O3 /T cs_5_0 /E main /Vn kDepthPyramidCS /Fh src\display\shaders\depth_pyramid_cs_bc.h src\display\shaders\depth_pyramid_cs.hlsl || exit /b 1
+          rem ---- ModernDisplay shaders (same targets as the original build.bat; blit_bc.h is pre-built) ----
+          fxc /nologo /O3 /T ps_4_0 /E ps_main /Vn kHudRestorePS /Fh src\display\shaders\hud_restore_bc.h src\display\shaders\hud_restore.hlsl || exit /b 1
+          fxc /nologo /O3 /T ps_4_0 /E ps_coverage /Vn kHudCoveragePS /Fh src\display\shaders\hud_coverage_bc.h src\display\shaders\hud_restore.hlsl || exit /b 1
           fxc /nologo /O3 /T ps_2_0 /E main /Vn kPlayerMaterialPS /Fh src\display\shaders\player_material_bc.h src\display\shaders\player_material.hlsl || exit /b 1
-          rem TODO: kAoPS, kSsrPS, kPostPS, kTaaPS ... (see list in README) need their .hlsl added here
+          fxc /nologo /O3 /T ps_5_0 /E main /Vn kAoReusePS /Fh src\display\shaders\ao_reuse_bc.h src\display\shaders\ao_reuse.hlsl || exit /b 1
+          fxc /nologo /O3 /T cs_5_0 /E main /Vn kDepthPyramidCS /Fh src\display\shaders\depth_pyramid_cs_bc.h src\display\shaders\depth_pyramid_cs.hlsl || exit /b 1
+          fxc /nologo /O3 /T ps_5_0 /E main /Vn kWorldLightingPS /Fh src\display\shaders\world_lighting_bc.h src\display\shaders\world_lighting.hlsl || exit /b 1
+          fxc /nologo /O3 /T vs_4_0 /E vs_ffp_3d /Vn kFfp3dVS /Fh src\display\shaders\ffp_3d_vs_bc.h src\display\shaders\d3d11_ffp.hlsl || exit /b 1
+          fxc /nologo /O3 /T vs_4_0 /E vs_ffp_3d_inst /Vn kFfp3dInstVS /Fh src\display\shaders\ffp_3d_inst_vs_bc.h src\display\shaders\d3d11_ffp.hlsl || exit /b 1
+          fxc /nologo /O3 /T vs_4_0 /E vs_ffp_2d /Vn kFfp2dVS /Fh src\display\shaders\ffp_2d_vs_bc.h src\display\shaders\d3d11_ffp.hlsl || exit /b 1
+          fxc /nologo /O3 /T vs_4_0 /E vs_ffp_2d_batch /Vn kFfp2dBatchVS /Fh src\display\shaders\ffp_2d_batch_vs_bc.h src\display\shaders\d3d11_ffp.hlsl || exit /b 1
+          fxc /nologo /O3 /T ps_4_0 /E ps_ffp /Vn kFfpPS /Fh src\display\shaders\ffp_ps_bc.h src\display\shaders\d3d11_ffp.hlsl || exit /b 1
+          fxc /nologo /O3 /T ps_4_0 /E ps_ffp_1tex_fast /Vn kFfp1TexFastPS /Fh src\display\shaders\ffp_1tex_fast_ps_bc.h src\display\shaders\d3d11_ffp.hlsl || exit /b 1
+          fxc /nologo /O3 /T ps_4_0 /E ps_ffp_1tex_fog_at /Vn kFfp1TexFogAtPS /Fh src\display\shaders\ffp_1tex_fog_at_ps_bc.h src\display\shaders\d3d11_ffp.hlsl || exit /b 1
+          fxc /nologo /O3 /T ps_4_0 /E ps_ffp_notex /Vn kFfpNoTexPS /Fh src\display\shaders\ffp_notex_ps_bc.h src\display\shaders\d3d11_ffp.hlsl || exit /b 1
+          fxc /nologo /O3 /T ps_4_0 /E ps_ffp_2d_batch /Vn kFfp2dBatchPS /Fh src\display\shaders\ffp_2d_batch_ps_bc.h src\display\shaders\d3d11_ffp.hlsl || exit /b 1
+          fxc /nologo /O3 /T vs_4_0 /E vs_blit /Vn kUtilBlitVS /Fh src\display\shaders\util_blit_vs_bc.h src\display\shaders\d3d11_ffp.hlsl || exit /b 1
+          fxc /nologo /O3 /T ps_4_0 /E ps_blit /Vn kUtilBlitPS /Fh src\display\shaders\util_blit_ps_bc.h src\display\shaders\d3d11_ffp.hlsl || exit /b 1
+          fxc /nologo /O3 /T ps_4_0 /E ps_simple_blit /Vn kSimpleBlitPS /Fh src\display\shaders\simple_blit_ps_bc.h src\display\shaders\d3d11_ffp.hlsl || exit /b 1
+          fxc /nologo /O3 /T vs_4_0 /E vs_clear /Vn kUtilClearVS /Fh src\display\shaders\util_clear_vs_bc.h src\display\shaders\d3d11_ffp.hlsl || exit /b 1
+          fxc /nologo /O3 /T ps_4_0 /E ps_clear /Vn kUtilClearPS /Fh src\display\shaders\util_clear_ps_bc.h src\display\shaders\d3d11_ffp.hlsl || exit /b 1
+          rc /nologo /fo sky_layers.res src\display\sky_layers.rc || exit /b 1
 
       - name: Build dualpass.asi
         shell: cmd
         run: >
-          cl /nologo /LD /O2 /MT /EHsc /std:c++17 /utf-8 /Zc:threadSafeInit-
+          cl /nologo /LD /O2 /MT /EHsc /std:c++20 /utf-8 /DNOMINMAX /Zc:threadSafeInit-
           /I src /I src\imgui /I src\display /I src\display\d3d11_backend /I src\display\shaders /I "%RWINC%"
-          src\main.cpp src\ssao.cpp src\post.cpp src\fx.cpp src\menu.cpp
+          src\main.cpp src\core\*.cpp src\ssao.cpp src\post.cpp src\fx.cpp src\menu.cpp
           src\imgui\imgui.cpp src\imgui\imgui_draw.cpp src\imgui\imgui_tables.cpp src\imgui\imgui_widgets.cpp
           src\imgui\imgui_impl_dx9.cpp src\imgui\imgui_impl_win32.cpp
           src\display\*.cpp src\display\d3d11_backend\*.cpp
           /Fe:dualpass.asi
-          /link imm32.lib user32.lib dinput8.lib dxguid.lib d3d11.lib dxgi.lib
+          /link sky_layers.res imm32.lib user32.lib kernel32.lib ole32.lib windowscodecs.lib dinput8.lib dxguid.lib d3d11.lib dxgi.lib
 
       - name: Collect
         shell: cmd

@@ -319,6 +319,9 @@ myColourFilter(unsigned c1, unsigned c2)
 		Post_Apply(&cfg.postCfg);
 }
 
+// ModernDisplay (D3D9 -> D3D11 flip-model backend), see src/display/md_main.cpp
+BOOL ModernDisplay_Attach(HINSTANCE inst, DWORD reason);
+
 BOOL WINAPI
 DllMain(HINSTANCE hInst, DWORD reason, LPVOID)
 {
@@ -335,5 +338,6 @@ DllMain(HINSTANCE hInst, DWORD reason, LPVOID)
 		InjectHook(0x7491C0, myDefaultCallback, PATCH_JUMP);   // default atomics, peds, vehicles, map objects
 		InjectHook(0x5BF8EA, CPlantMgr_Initialise_hook);       // grass
 	}
+	ModernDisplay_Attach(hInst, reason);
 	return TRUE;
 }

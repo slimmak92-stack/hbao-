@@ -4,7 +4,7 @@ workspace "dualpass"
 	platforms { "x32" }
 
 	includedirs { "src", "src/imgui", "src/display", "src/display/d3d11_backend", "src/display/shaders", os.getenv("RWSDK36") }
-	files { "src/*.*", "src/imgui/*.cpp", "src/imgui/*.h", "src/display/**.cpp", "src/display/**.h" }   -- Dear ImGui for the in-game menu (see readme.md)
+	files { "src/*.*", "src/imgui/*.cpp", "src/imgui/*.h", "src/display/**.cpp", "src/display/**.h", "src/core/*.cpp", "src/core/*.h" }   -- Dear ImGui for the in-game menu (see readme.md)
 	removefiles { "src/*.hlsl", "src/display/shaders/*.hlsl", "src/imgui/imgui_demo.cpp" }
 
 project "dualpass"
@@ -13,9 +13,11 @@ project "dualpass"
 	targetdir "bin/%{cfg.buildcfg}"
 	targetextension ".asi"
 	characterset "MBCS"
-	buildoptions { "/Zc:threadSafeInit-" }
+	buildoptions { "/Zc:threadSafeInit-", "/std:c++20" }
+	defines { "NOMINMAX" }
+	files { "src/display/sky_layers.rc" }
 	flags { "StaticRuntime" }
-	links { "imm32", "dinput8", "dxguid", "d3d11", "dxgi" }   -- Dear ImGui Win32 backend (IME) + DirectInput (blocks game input while the menu is open)
+	links { "imm32", "dinput8", "dxguid", "d3d11", "dxgi", "ole32", "windowscodecs" }   -- Dear ImGui Win32 backend (IME) + DirectInput (blocks game input while the menu is open)
 	-- compile the AO shaders into headers (fxc comes with the Windows SDK)
 	prebuildcommands {
 		'fxc /nologo /O3 /T vs_3_0 /E VSMain /Vn g_vsQuad /Fh ..\\src\\ssao_vs.h ..\\src\\ssao.hlsl',
