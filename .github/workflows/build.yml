@@ -1,0 +1,76 @@
+name: Build
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: windows-latest
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup MSBuild
+        uses: microsoft/setup-msbuild@v2
+
+      - name: Compile shaders
+        shell: pwsh
+        run: |
+          $fxc = Get-ChildItem "${env:ProgramFiles(x86)}\Windows Kits\10\bin" -Recurse -Filter fxc.exe -ErrorAction SilentlyContinue |
+            Where-Object { $_.Directory.Name -eq 'x86' } |
+            Sort-Object FullName -Descending |
+            Select-Object -First 1 -ExpandProperty FullName
+          if (-not $fxc) {
+            Write-Error "fxc.exe not found"
+            exit 1
+          }
+
+          # ---- AO (HBAO+) ----
+          & $fxc /nologo /T vs_3_0 /E VSMain /Vn g_ssao_vs /Fh src\ssao_vs.h src\ssao.hlsl; if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          & $fxc /nologo /T ps_3_0 /E PSAO /D AO_QUALITY=0 /Vn g_ssao_ps_ao0 /Fh src\ssao_ps_ao0.h src\ssao.hlsl; if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          & $fxc /nologo /T ps_3_0 /E PSAO /D AO_QUALITY=1 /Vn g_ssao_ps_ao1 /Fh src\ssao_ps_ao1.h src\ssao.hlsl; if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          & $fxc /nologo /T ps_3_0 /E PSAO /D AO_QUALITY=2 /Vn g_ssao_ps_ao2 /Fh src\ssao_ps_ao2.h src\ssao.hlsl; if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          & $fxc /nologo /T ps_3_0 /E PSBlur /Vn g_ssao_ps_blur /Fh src\ssao_ps_blur.h src\ssao.hlsl; if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          & $fxc /nologo /T ps_3_0 /E PSComp /Vn g_ssao_ps_comp /Fh src\ssao_ps_comp.h src\ssao.hlsl; if ($LASTEXITCODE) { exit $LASTEXITCODE }
+
+          # ---- Sharpen ----
+          & $fxc /nologo /T vs_3_0 /E VSMain /Vn g_sharpen_vs /Fh src\sharpen_vs.h src\post_sharpen.hlsl; if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          & $fxc /nologo /T ps_3_0 /E PSSharpen /Vn g_sharpen_ps /Fh src\sharpen_ps.h src\post_sharpen.hlsl; if ($LASTEXITCODE) { exit $LASTEXITCODE }
+
+          # ---- SMAA (only if SMAA.hlsl, AreaTex.h and SearchTex.h are present) ----
+          if ((Test-Path src\SMAA.hlsl) -and (Test-Path src\AreaTex.h) -and (Test-Path src\SearchTex.h)) {
+            & $fxc /nologo /T vs_3_0 /E VSEdge   /Vn g_vsSmaaEdge   /Fh src\smaa_vs_edge.h   src\post_smaa.hlsl; if ($LASTEXITCODE) { exit $LASTEXITCODE }
+            & $fxc /nologo /T ps_3_0 /E PSEdge   /Vn g_psSmaaEdge   /Fh src\smaa_ps_edge.h   src\post_smaa.hlsl; if ($LASTEXITCODE) { exit $LASTEXITCODE }
+            & $fxc /nologo /T vs_3_0 /E VSWeight /Vn g_vsSmaaWeight /Fh src\smaa_vs_weight.h src\post_smaa.hlsl; if ($LASTEXITCODE) { exit $LASTEXITCODE }
+            & $fxc /nologo /T ps_3_0 /E PSWeight /Vn g_psSmaaWeight /Fh src\smaa_ps_weight.h src\post_smaa.hlsl; if ($LASTEXITCODE) { exit $LASTEXITCODE }
+            & $fxc /nologo /T vs_3_0 /E VSBlend  /Vn g_vsSmaaBlend  /Fh src\smaa_vs_blend.h  src\post_smaa.hlsl; if ($LASTEXITCODE) { exit $LASTEXITCODE }
+            & $fxc /nologo /T ps_3_0 /E PSBlend  /Vn g_psSmaaBlend  /Fh src\smaa_ps_blend.h  src\post_smaa.hlsl; if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          }
+
+      - name: Download Premake5
+        shell: pwsh
+        run: |
+          Invoke-WebRequest -Uri "https://github.com/premake/premake-core/releases/download/v5.0.0-beta2/premake-5.0.0-beta2-windows.zip" -OutFile premake5.zip
+          Expand-Archive -Path premake5.zip -DestinationPath . -Force
+
+      - name: Setup RenderWare headers (RWSDK36)
+        shell: pwsh
+        run: |
+          git clone --depth 1 https://github.com/DK22Pac/plugin-sdk.git plugin-sdk
+          "RWSDK36=$PWD\plugin-sdk\plugin_sa\game_sa\rw" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+
+      - name: Generate project & Build
+        shell: cmd
+        run: |
+          premake5.exe vs2022
+          msbuild build\dualpass.sln /p:Configuration=Release /p:Platform=Win32 /m
+
+      - name: Upload ASI artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: dualpass-asi
+          path: |
+            bin/Release/*.asi
+            dualpass.ini
