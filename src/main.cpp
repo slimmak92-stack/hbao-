@@ -294,25 +294,6 @@ static LRESULT CALLBACK MenuWndProc(HWND hWnd, UINT msg, WPARAM wParam, LPARAM l
 	return CallWindowProcA(g_origWndProc, hWnd, msg, wParam, lParam);
 }
 
-static void DrawImGuiMenu(IDirect3DDevice9 *dev)
-{
-	if(!g_imguiInit){
-		HWND hwnd = *(HWND*)0xC97C1C;
-		if(!hwnd) return;
-		IMGUI_CHECKVERSION();
-		ImGui::CreateContext();
-		ImGui::StyleColorsDark();
-		ImGui_ImplWin32_Init(hwnd);
-		ImGui_ImplDX9_Init(dev);
-		g_origWndProc = (WNDPROC)SetWindowLongPtrA(hwnd, GWLP_WNDPROC, (LONG_PTR)MenuWndProc);
-		g_imguiInit = true;
-	}
-	if(!g_menuOpen) return;
-
-	ImGui_ImplDX9_NewFrame();
-	ImGui_ImplWin32_NewFrame();
-	ImGui::NewFrame();
-
 static void SaveIni()
 {
 	char path[MAX_PATH];
@@ -335,6 +316,25 @@ static void SaveIni()
 	wrInt("Post", "sharpen", cfg.postCfg.sharpen);
 	wrInt("Post", "sharpness", (int)(cfg.postCfg.sharpness * 100.0f + 0.5f));
 }
+
+static void DrawImGuiMenu(IDirect3DDevice9 *dev)
+{
+	if(!g_imguiInit){
+		HWND hwnd = *(HWND*)0xC97C1C;
+		if(!hwnd) return;
+		IMGUI_CHECKVERSION();
+		ImGui::CreateContext();
+		ImGui::StyleColorsDark();
+		ImGui_ImplWin32_Init(hwnd);
+		ImGui_ImplDX9_Init(dev);
+		g_origWndProc = (WNDPROC)SetWindowLongPtrA(hwnd, GWLP_WNDPROC, (LONG_PTR)MenuWndProc);
+		g_imguiInit = true;
+	}
+	if(!g_menuOpen) return;
+
+	ImGui_ImplDX9_NewFrame();
+	ImGui_ImplWin32_NewFrame();
+	ImGui::NewFrame();
 
 	ImGui::SetNextWindowSize(ImVec2(340, 380), ImGuiCond_FirstUseEver);
 	if(ImGui::Begin("DualPass Settings (Insert)", &g_menuOpen)){
