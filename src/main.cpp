@@ -27,6 +27,7 @@
 
 #define _CRT_SECURE_NO_WARNINGS
 #include <windows.h>
+#include <d3d9.h>
 #include <rwcore.h>
 #include <rwplcore.h>
 #include <rpworld.h>
@@ -258,6 +259,15 @@ myColourFilter(unsigned c1, unsigned c2)
 
 	RwCamera *cam = *(RwCamera**)0xC1703C;
 	if(DP_UNLIKELY(cam == NULL)) return;
+
+	// Force 16x anisotropic filtering for sharper angled textures
+	if(IDirect3DDevice9 *dev = (IDirect3DDevice9*)RwD3D9GetCurrentD3DDevice()){
+		for(DWORD s = 0; s < 4; s++){
+			dev->SetSamplerState(s, D3DSAMP_MAXANISOTROPY, 16);
+			dev->SetSamplerState(s, D3DSAMP_MAGFILTER, D3DTEXF_ANISOTROPIC);
+			dev->SetSamplerState(s, D3DSAMP_MINFILTER, D3DTEXF_ANISOTROPIC);
+		}
+	}
 
 	// AFTER the colour filter so the AO is not tinted by it
 	if(cfg.ssao)
