@@ -6,7 +6,7 @@
 //   pass 3  VSBlend / PSBlend : neighbourhood blending        scene+weights  -> backbuffer
 
 #define SMAA_HLSL_3 1
-#define SMAA_PRESET_HIGH 1
+#define SMAA_PRESET_ULTRA 1
 float4 gMetrics : register(c0);              // (1/w, 1/h, w, h); same value in the VS and PS constant files
 #define SMAA_RT_METRICS gMetrics
 #include "SMAA.hlsl"
