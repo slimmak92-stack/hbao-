@@ -59,4 +59,4 @@ jobs:
         shell: cmd
         run: |
           premake5.exe vs2022
-          msbuild *.sln /p:Configuration=Release /p:Platform=Win32 /m
+          msbuild build\dualpass.sln /p:Configuration=Release /p:Platform=Win32 /m
