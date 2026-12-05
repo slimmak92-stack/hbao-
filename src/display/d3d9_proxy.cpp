@@ -895,8 +895,7 @@ public:
 		if (!ped || (*reinterpret_cast<const DWORD *>(ped + 0x46C) & inVehicle)) return render(clump);
 		const BYTE *matrix = *reinterpret_cast<const BYTE *const *>(ped + 0x14);
 		const float *pos = reinterpret_cast<const float *>(matrix ? matrix + 0x30 : ped + 4);
-		float ground[4] = {pos[0], pos[1], pos[2], 0};
-		if (!FindPavedGround(pos[0],pos[1],pos[2],ground[3])) return render(clump);
+		float ground[4] = {pos[0], pos[1], pos[2], pos[2] - 1.0f};
 		FlushUpBatch();
 		if (!m_playerMirror.Begin(m_real,ground)) return render(clump);
 		m_replayPlayerDraw = true;
