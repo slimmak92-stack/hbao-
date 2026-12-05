@@ -55,11 +55,17 @@ jobs:
           Invoke-WebRequest -Uri "https://github.com/premake/premake-core/releases/download/v5.0.0-beta2/premake-5.0.0-beta2-windows.zip" -OutFile premake5.zip
           Expand-Archive -Path premake5.zip -DestinationPath . -Force
 
-      - name: Setup RenderWare headers (RWSDK36)
+      - name: Setup RenderWare headers (RWSDK36) & Dear ImGui
         shell: pwsh
         run: |
           git clone --depth 1 https://github.com/DK22Pac/plugin-sdk.git plugin-sdk
           "RWSDK36=$PWD\plugin-sdk\plugin_sa\game_sa\rw" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+
+          git clone --depth 1 https://github.com/ocornut/imgui.git imgui-repo
+          Copy-Item imgui-repo\imgui.h, imgui-repo\imconfig.h, imgui-repo\imgui_internal.h, imgui-repo\imstb_rectpack.h, imgui-repo\imstb_textedit.h, imgui-repo\imstb_truetype.h src\
+          Copy-Item imgui-repo\imgui.cpp, imgui-repo\imgui_draw.cpp, imgui-repo\imgui_tables.cpp, imgui-repo\imgui_widgets.cpp src\
+          Copy-Item imgui-repo\backends\imgui_impl_win32.h, imgui-repo\backends\imgui_impl_win32.cpp src\
+          Copy-Item imgui-repo\backends\imgui_impl_dx9.h, imgui-repo\backends\imgui_impl_dx9.cpp src\
 
       - name: Generate project & Build
         shell: cmd
