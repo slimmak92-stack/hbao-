@@ -98,15 +98,20 @@ jobs:
 
       - name: Build dualpass.asi
         shell: cmd
-        run: >
-          cl /nologo /LD /O2 /MT /EHsc /std:c++20 /utf-8 /DNOMINMAX /Zc:threadSafeInit-
-          /I src /I src\imgui /I src\display /I src\display\d3d11_backend /I src\display\shaders /I "%RWINC%"
-          src\main.cpp src\core\*.cpp src\ssao.cpp src\post.cpp src\fx.cpp src\menu.cpp
-          src\imgui\imgui.cpp src\imgui\imgui_draw.cpp src\imgui\imgui_tables.cpp src\imgui\imgui_widgets.cpp
-          src\imgui\imgui_impl_dx9.cpp src\imgui\imgui_impl_win32.cpp
-          src\display\*.cpp src\display\d3d11_backend\*.cpp
-          /Fe:dualpass.asi
-          /link sky_layers.res imm32.lib user32.lib kernel32.lib ole32.lib windowscodecs.lib dinput8.lib dxguid.lib d3d11.lib dxgi.lib
+        run: |
+          set IMGUI_SRCS=
+          if exist src\imgui\imgui.cpp (
+            set IMGUI_SRCS=src\imgui\imgui.cpp src\imgui\imgui_draw.cpp src\imgui\imgui_tables.cpp src\imgui\imgui_widgets.cpp src\imgui\imgui_impl_dx9.cpp src\imgui\imgui_impl_win32.cpp
+          ) else (
+            echo ImGui files not found in src\imgui, building without menu
+          )
+          cl /nologo /LD /O2 /MT /EHsc /std:c++20 /utf-8 /DNOMINMAX /Zc:threadSafeInit- ^
+            /I src /I src\imgui /I src\display /I src\display\d3d11_backend /I src\display\shaders /I "%RWINC%" ^
+            src\main.cpp src\core\*.cpp src\ssao.cpp src\post.cpp src\fx.cpp src\menu.cpp ^
+            %IMGUI_SRCS% ^
+            src\display\*.cpp src\display\d3d11_backend\*.cpp ^
+            /Fe:dualpass.asi ^
+            /link sky_layers.res imm32.lib user32.lib kernel32.lib ole32.lib windowscodecs.lib dinput8.lib dxguid.lib d3d11.lib dxgi.lib
 
       - name: Collect
         shell: cmd
