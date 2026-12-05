@@ -313,9 +313,33 @@ static void DrawImGuiMenu(IDirect3DDevice9 *dev)
 	ImGui_ImplWin32_NewFrame();
 	ImGui::NewFrame();
 
-	ImGui::SetNextWindowSize(ImVec2(340, 360), ImGuiCond_FirstUseEver);
+static void SaveIni()
+{
+	char path[MAX_PATH];
+	GetModuleFileNameA(NULL, path, MAX_PATH);
+	char *slash = strrchr(path, '\\');
+	if(slash) strcpy(slash + 1, "dualpass.ini");
+	auto wrInt = [&](const char *sec, const char *key, int v){
+		char b[32]; sprintf(b, "%d", v);
+		WritePrivateProfileStringA(sec, key, b, path);
+	};
+	wrInt("DualPass", "dualPass", cfg.global);
+	wrInt("DualPass", "zwriteThreshold", cfg.zwriteThreshold);
+	wrInt("AO", "ssao", cfg.ssao);
+	wrInt("AO", "quality", cfg.ssaoCfg.quality);
+	wrInt("AO", "radius", (int)(cfg.ssaoCfg.radius * 10.0f + 0.5f));
+	wrInt("AO", "intensity", (int)(cfg.ssaoCfg.intensity * 100.0f + 0.5f));
+	wrInt("AO", "power", (int)(cfg.ssaoCfg.power * 100.0f + 0.5f));
+	wrInt("AO", "bias", (int)(cfg.ssaoCfg.bias * 100.0f + 0.5f));
+	wrInt("Post", "smaa", cfg.postCfg.smaa);
+	wrInt("Post", "sharpen", cfg.postCfg.sharpen);
+	wrInt("Post", "sharpness", (int)(cfg.postCfg.sharpness * 100.0f + 0.5f));
+}
+
+	ImGui::SetNextWindowSize(ImVec2(340, 380), ImGuiCond_FirstUseEver);
 	if(ImGui::Begin("DualPass Settings (Insert)", &g_menuOpen)){
-		ImGui::Checkbox("DualPass", (bool*)&cfg.global);
+		if(ImGui::Checkbox("DualPass", (bool*)&cfg.global))
+			cfg.mask = cfg.global ? 0x1F : 0;
 		ImGui::SliderInt("ZWrite Threshold", &cfg.zwriteThreshold, 0, 255);
 		ImGui::Separator();
 		ImGui::Checkbox("AO (HBAO+)", (bool*)&cfg.ssao);
@@ -328,6 +352,9 @@ static void DrawImGuiMenu(IDirect3DDevice9 *dev)
 		ImGui::Checkbox("SMAA Ultra", (bool*)&cfg.postCfg.smaa);
 		ImGui::Checkbox("Sharpen (CAS)", (bool*)&cfg.postCfg.sharpen);
 		ImGui::SliderFloat("Sharpness", &cfg.postCfg.sharpness, 0.0f, 1.0f);
+		ImGui::Separator();
+		if(ImGui::Button("Save to dualpass.ini"))
+			SaveIni();
 	}
 	ImGui::End();
 
