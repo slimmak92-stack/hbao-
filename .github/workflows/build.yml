@@ -41,12 +41,12 @@ jobs:
 
           # ---- SMAA (only if SMAA.hlsl, AreaTex.h and SearchTex.h are present) ----
           if ((Test-Path src\SMAA.hlsl) -and (Test-Path src\AreaTex.h) -and (Test-Path src\SearchTex.h)) {
-            & $fxc /nologo /T vs_3_0 /E VSEdge   /Vn g_smaa_vs_edge   /Fh src\smaa_vs_edge.h   src\post_smaa.hlsl; if ($LASTEXITCODE) { exit $LASTEXITCODE }
-            & $fxc /nologo /T ps_3_0 /E PSEdge   /Vn g_smaa_ps_edge   /Fh src\smaa_ps_edge.h   src\post_smaa.hlsl; if ($LASTEXITCODE) { exit $LASTEXITCODE }
-            & $fxc /nologo /T vs_3_0 /E VSWeight /Vn g_smaa_vs_weight /Fh src\smaa_vs_weight.h src\post_smaa.hlsl; if ($LASTEXITCODE) { exit $LASTEXITCODE }
-            & $fxc /nologo /T ps_3_0 /E PSWeight /Vn g_smaa_ps_weight /Fh src\smaa_ps_weight.h src\post_smaa.hlsl; if ($LASTEXITCODE) { exit $LASTEXITCODE }
-            & $fxc /nologo /T vs_3_0 /E VSBlend  /Vn g_smaa_vs_blend  /Fh src\smaa_vs_blend.h  src\post_smaa.hlsl; if ($LASTEXITCODE) { exit $LASTEXITCODE }
-            & $fxc /nologo /T ps_3_0 /E PSBlend  /Vn g_smaa_ps_blend  /Fh src\smaa_ps_blend.h  src\post_smaa.hlsl; if ($LASTEXITCODE) { exit $LASTEXITCODE }
+            & $fxc /nologo /T vs_3_0 /E VSEdge   /Vn g_vsSmaaEdge   /Fh src\smaa_vs_edge.h   src\post_smaa.hlsl; if ($LASTEXITCODE) { exit $LASTEXITCODE }
+            & $fxc /nologo /T ps_3_0 /E PSEdge   /Vn g_psSmaaEdge   /Fh src\smaa_ps_edge.h   src\post_smaa.hlsl; if ($LASTEXITCODE) { exit $LASTEXITCODE }
+            & $fxc /nologo /T vs_3_0 /E VSWeight /Vn g_vsSmaaWeight /Fh src\smaa_vs_weight.h src\post_smaa.hlsl; if ($LASTEXITCODE) { exit $LASTEXITCODE }
+            & $fxc /nologo /T ps_3_0 /E PSWeight /Vn g_psSmaaWeight /Fh src\smaa_ps_weight.h src\post_smaa.hlsl; if ($LASTEXITCODE) { exit $LASTEXITCODE }
+            & $fxc /nologo /T vs_3_0 /E VSBlend  /Vn g_vsSmaaBlend  /Fh src\smaa_vs_blend.h  src\post_smaa.hlsl; if ($LASTEXITCODE) { exit $LASTEXITCODE }
+            & $fxc /nologo /T ps_3_0 /E PSBlend  /Vn g_psSmaaBlend  /Fh src\smaa_ps_blend.h  src\post_smaa.hlsl; if ($LASTEXITCODE) { exit $LASTEXITCODE }
           }
 
       - name: Download Premake5
