@@ -1,2 +1,0 @@
-Copy the Dear ImGui files listed in readme.md ("In-game menu") into this folder.
-Without them the mod still builds, just without the menu.
