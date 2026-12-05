@@ -1,12 +1,12 @@
-// post_smaa.hlsl - SMAA 1x (3 passes) wrappers around the official SMAA.hlsl (iryoku/smaa).
-// Compiled ONLY if SMAA.hlsl, AreaTex.h and SearchTex.h are present in src\ (see build.yml).
+// post_smaa.hlsl - SMAA 1x Ultra (3 passes) wrappers around the official SMAA.hlsl (iryoku/smaa).
+// Compiled ONLY if SMAA.hlsl, AreaTex.h and SearchTex.h are present in src\ (see main.yml).
 //
-//   pass 1  VSEdge  / PSEdge  : luma edge detection           scene          -> edges  (RG)
-//   pass 2  VSWeight/ PSWeight: blending weight calculation   edges+area+search -> weights (RGBA)
-//   pass 3  VSBlend / PSBlend : neighbourhood blending        scene+weights  -> backbuffer
+//   pass 1  VSEdge  / PSEdge  : color edge detection           scene             -> edges   (RG)
+//   pass 2  VSWeight/ PSWeight: blending weight calculation    edges+area+search -> weights (RGBA)
+//   pass 3  VSBlend / PSBlend : neighbourhood blending         scene+weights     -> backbuffer
 
 #define SMAA_HLSL_3 1
-#define SMAA_PRESET_HIGH 1
+#define SMAA_PRESET_ULTRA 1
 float4 gMetrics : register(c0);              // (1/w, 1/h, w, h); same value in the VS and PS constant files
 #define SMAA_RT_METRICS gMetrics
 #include "SMAA.hlsl"
@@ -39,7 +39,7 @@ EdgeVS VSEdge(float2 p : POSITION)
 float4 PSEdge(EdgeVS i) : COLOR
 {
 	float4 off[3] = { i.o0, i.o1, i.o2 };
-	return float4(SMAALumaEdgeDetectionPS(i.uv, off, colorTex), 0, 1);
+	return float4(SMAAColorEdgeDetectionPS(i.uv, off, colorTex), 0, 1);
 }
 
 // ---- pass 2: blending weights ----
