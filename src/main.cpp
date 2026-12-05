@@ -263,13 +263,15 @@ static WNDPROC g_origWndProc = nullptr;
 
 static LRESULT CALLBACK MenuWndProc(HWND hWnd, UINT msg, WPARAM wParam, LPARAM lParam)
 {
-	if(msg == WM_KEYDOWN && wParam == VK_F11 && !(lParam & 0x40000000)){
+	if(msg == WM_KEYDOWN && wParam == VK_INSERT && !(lParam & 0x40000000)){
 		g_menuOpen = !g_menuOpen;
 		ImGui::GetIO().MouseDrawCursor = g_menuOpen;
+		if(g_menuOpen) ClipCursor(NULL);
 		return 0;
 	}
 	if(g_menuOpen){
-		if(ImGui_ImplWin32_WndProcHandler(hWnd, msg, wParam, lParam))
+		ImGui_ImplWin32_WndProcHandler(hWnd, msg, wParam, lParam);
+		if(msg >= WM_MOUSEFIRST && msg <= WM_MOUSELAST)
 			return 1;
 	}
 	return CallWindowProcA(g_origWndProc, hWnd, msg, wParam, lParam);
@@ -295,7 +297,7 @@ static void DrawImGuiMenu(IDirect3DDevice9 *dev)
 	ImGui::NewFrame();
 
 	ImGui::SetNextWindowSize(ImVec2(340, 360), ImGuiCond_FirstUseEver);
-	if(ImGui::Begin("DualPass Settings (F11)", &g_menuOpen)){
+	if(ImGui::Begin("DualPass Settings (Insert)", &g_menuOpen)){
 		ImGui::Checkbox("AO (GTAO)", (bool*)&cfg.ssao);
 		ImGui::SliderInt("AO Quality", &cfg.ssaoCfg.quality, 0, 2);
 		ImGui::SliderFloat("AO Radius", &cfg.ssaoCfg.radius, 0.5f, 10.0f);
