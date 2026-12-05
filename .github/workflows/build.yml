@@ -66,3 +66,11 @@ jobs:
         run: |
           premake5.exe vs2022
           msbuild build\dualpass.sln /p:Configuration=Release /p:Platform=Win32 /m
+
+      - name: Upload ASI artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: dualpass-asi
+          path: |
+            bin/Release/*.asi
+            dualpass.ini
