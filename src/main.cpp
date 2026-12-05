@@ -260,12 +260,29 @@ extern IMGUI_IMPL_API LRESULT ImGui_ImplWin32_WndProcHandler(HWND hWnd, UINT msg
 static bool g_imguiInit = false;
 static bool g_menuOpen = false;
 static WNDPROC g_origWndProc = nullptr;
+static BYTE g_origRsMouseByte = 0;
+
+static void SetMouseLock(bool unlock)
+{
+	DWORD oldProt;
+	void *addr = (void*)0x7453F0; // RsMouseSetPos
+	if(VirtualProtect(addr, 1, PAGE_EXECUTE_READWRITE, &oldProt)){
+		if(unlock){
+			if(!g_origRsMouseByte) g_origRsMouseByte = *(BYTE*)addr;
+			*(BYTE*)addr = 0xC3; // ret
+		}else if(g_origRsMouseByte){
+			*(BYTE*)addr = g_origRsMouseByte;
+		}
+		VirtualProtect(addr, 1, oldProt, &oldProt);
+	}
+}
 
 static LRESULT CALLBACK MenuWndProc(HWND hWnd, UINT msg, WPARAM wParam, LPARAM lParam)
 {
 	if(msg == WM_KEYDOWN && wParam == VK_INSERT && !(lParam & 0x40000000)){
 		g_menuOpen = !g_menuOpen;
 		ImGui::GetIO().MouseDrawCursor = g_menuOpen;
+		SetMouseLock(g_menuOpen);
 		if(g_menuOpen) ClipCursor(NULL);
 		return 0;
 	}
