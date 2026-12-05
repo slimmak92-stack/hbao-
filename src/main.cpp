@@ -29,6 +29,9 @@
 #include <windows.h>
 #include <d3d9.h>
 #include <rwcore.h>
+#include "imgui.h"
+#include "imgui_impl_win32.h"
+#include "imgui_impl_dx9.h"
 #include <rwplcore.h>
 #include <rpworld.h>
 #include <stdint.h>
@@ -178,7 +181,67 @@ zwriteOn(void)
 
 typedef void (__cdecl *DPColourFilterFn)(unsigned c1, unsigned c2);
 static DPColourFilterFn oColourFilter = (DPColourFilterFn)0x703650;
-static void __cdecl myColourFilter(unsigned c1, unsigned c2);
+static void __cdecl extern IMGUI_IMPL_API LRESULT ImGui_ImplWin32_WndProcHandler(HWND hWnd, UINT msg, WPARAM wParam, LPARAM lParam);
+
+static bool g_imguiInit = false;
+static bool g_menuOpen = false;
+static WNDPROC g_origWndProc = nullptr;
+
+static LRESULT CALLBACK MenuWndProc(HWND hWnd, UINT msg, WPARAM wParam, LPARAM lParam)
+{
+	if(msg == WM_KEYDOWN && wParam == VK_F11 && !(lParam & 0x40000000)){
+		g_menuOpen = !g_menuOpen;
+		ImGui::GetIO().MouseDrawCursor = g_menuOpen;
+		return 0;
+	}
+	if(g_menuOpen){
+		if(ImGui_ImplWin32_WndProcHandler(hWnd, msg, wParam, lParam))
+			return 1;
+	}
+	return CallWindowProcA(g_origWndProc, hWnd, msg, wParam, lParam);
+}
+
+static void DrawImGuiMenu(IDirect3DDevice9 *dev)
+{
+	if(!g_imguiInit){
+		HWND hwnd = *(HWND*)0xC97C1C;
+		if(!hwnd) return;
+		IMGUI_CHECKVERSION();
+		ImGui::CreateContext();
+		ImGui::StyleColorsDark();
+		ImGui_ImplWin32_Init(hwnd);
+		ImGui_ImplDX9_Init(dev);
+		g_origWndProc = (WNDPROC)SetWindowLongPtrA(hwnd, GWLP_WNDPROC, (LONG_PTR)MenuWndProc);
+		g_imguiInit = true;
+	}
+	if(!g_menuOpen) return;
+
+	ImGui_ImplDX9_NewFrame();
+	ImGui_ImplWin32_NewFrame();
+	ImGui::NewFrame();
+
+	ImGui::SetNextWindowSize(ImVec2(340, 360), ImGuiCond_FirstUseEver);
+	if(ImGui::Begin("DualPass Settings (F11)", &g_menuOpen)){
+		ImGui::Checkbox("DualPass", (bool*)&cfg.dualPass);
+		ImGui::Checkbox("AO (GTAO)", (bool*)&cfg.ssao);
+		ImGui::SliderInt("AO Quality", &cfg.ssaoCfg.quality, 0, 2);
+		ImGui::SliderFloat("AO Radius", &cfg.ssaoCfg.radius, 0.5f, 10.0f);
+		ImGui::SliderFloat("AO Intensity", &cfg.ssaoCfg.intensity, 0.1f, 3.0f);
+		ImGui::SliderFloat("AO Power", &cfg.ssaoCfg.power, 0.5f, 4.0f);
+		ImGui::SliderFloat("AO Bias", &cfg.ssaoCfg.bias, 0.0f, 0.5f);
+		ImGui::Separator();
+		ImGui::Checkbox("SMAA Ultra", (bool*)&cfg.postCfg.smaa);
+		ImGui::Checkbox("Sharpen (CAS)", (bool*)&cfg.postCfg.sharpen);
+		ImGui::SliderFloat("Sharpness", &cfg.postCfg.sharpness, 0.0f, 1.0f);
+	}
+	ImGui::End();
+
+	ImGui::EndFrame();
+	ImGui::Render();
+	ImGui_ImplDX9_RenderDrawData(ImGui::GetDrawData());
+}
+
+myColourFilter(unsigned c1, unsigned c2);
 
 // first rendered frame = every other ASI is loaded; hook the filter now so we chain behind them
 static void
@@ -253,6 +316,66 @@ CPlantMgr_Initialise_hook(void)
 
 // once per frame, after the game's colour filter: AO, then SMAA, both before the HUD
 static void __cdecl
+extern IMGUI_IMPL_API LRESULT ImGui_ImplWin32_WndProcHandler(HWND hWnd, UINT msg, WPARAM wParam, LPARAM lParam);
+
+static bool g_imguiInit = false;
+static bool g_menuOpen = false;
+static WNDPROC g_origWndProc = nullptr;
+
+static LRESULT CALLBACK MenuWndProc(HWND hWnd, UINT msg, WPARAM wParam, LPARAM lParam)
+{
+	if(msg == WM_KEYDOWN && wParam == VK_F11 && !(lParam & 0x40000000)){
+		g_menuOpen = !g_menuOpen;
+		ImGui::GetIO().MouseDrawCursor = g_menuOpen;
+		return 0;
+	}
+	if(g_menuOpen){
+		if(ImGui_ImplWin32_WndProcHandler(hWnd, msg, wParam, lParam))
+			return 1;
+	}
+	return CallWindowProcA(g_origWndProc, hWnd, msg, wParam, lParam);
+}
+
+static void DrawImGuiMenu(IDirect3DDevice9 *dev)
+{
+	if(!g_imguiInit){
+		HWND hwnd = *(HWND*)0xC97C1C;
+		if(!hwnd) return;
+		IMGUI_CHECKVERSION();
+		ImGui::CreateContext();
+		ImGui::StyleColorsDark();
+		ImGui_ImplWin32_Init(hwnd);
+		ImGui_ImplDX9_Init(dev);
+		g_origWndProc = (WNDPROC)SetWindowLongPtrA(hwnd, GWLP_WNDPROC, (LONG_PTR)MenuWndProc);
+		g_imguiInit = true;
+	}
+	if(!g_menuOpen) return;
+
+	ImGui_ImplDX9_NewFrame();
+	ImGui_ImplWin32_NewFrame();
+	ImGui::NewFrame();
+
+	ImGui::SetNextWindowSize(ImVec2(340, 360), ImGuiCond_FirstUseEver);
+	if(ImGui::Begin("DualPass Settings (F11)", &g_menuOpen)){
+		ImGui::Checkbox("DualPass", (bool*)&cfg.dualPass);
+		ImGui::Checkbox("AO (GTAO)", (bool*)&cfg.ssao);
+		ImGui::SliderInt("AO Quality", &cfg.ssaoCfg.quality, 0, 2);
+		ImGui::SliderFloat("AO Radius", &cfg.ssaoCfg.radius, 0.5f, 10.0f);
+		ImGui::SliderFloat("AO Intensity", &cfg.ssaoCfg.intensity, 0.1f, 3.0f);
+		ImGui::SliderFloat("AO Power", &cfg.ssaoCfg.power, 0.5f, 4.0f);
+		ImGui::SliderFloat("AO Bias", &cfg.ssaoCfg.bias, 0.0f, 0.5f);
+		ImGui::Separator();
+		ImGui::Checkbox("SMAA Ultra", (bool*)&cfg.postCfg.smaa);
+		ImGui::Checkbox("Sharpen (CAS)", (bool*)&cfg.postCfg.sharpen);
+		ImGui::SliderFloat("Sharpness", &cfg.postCfg.sharpness, 0.0f, 1.0f);
+	}
+	ImGui::End();
+
+	ImGui::EndFrame();
+	ImGui::Render();
+	ImGui_ImplDX9_RenderDrawData(ImGui::GetDrawData());
+}
+
 myColourFilter(unsigned c1, unsigned c2)
 {
 	oColourFilter(c1, c2);                          // previous filter (game's own + any colour mod)
@@ -261,7 +384,7 @@ myColourFilter(unsigned c1, unsigned c2)
 	if(DP_UNLIKELY(cam == NULL)) return;
 
 	// Force 16x anisotropic filtering for sharper angled textures
-	if(IDirect3DDevice9 *dev = (IDirect3DDevice9*)RwD3D9GetCurrentD3DDevice()){
+	if(IDirect3DDevice9 *dev = *(IDirect3DDevice9**)0xC97C28){
 		for(DWORD s = 0; s < 4; s++){
 			dev->SetSamplerState(s, D3DSAMP_MAXANISOTROPY, 16);
 			dev->SetSamplerState(s, D3DSAMP_MAGFILTER, D3DTEXF_ANISOTROPIC);
@@ -274,6 +397,8 @@ myColourFilter(unsigned c1, unsigned c2)
 		SSAO_Apply(cam->nearPlane, cam->farPlane, cam->viewWindow.x, cam->viewWindow.y, &cfg.ssaoCfg);
 	if(cfg.postCfg.smaa || cfg.postCfg.sharpen)
 		Post_Apply(&cfg.postCfg);
+	if(IDirect3DDevice9 *dev = *(IDirect3DDevice9**)0xC97C28)
+		DrawImGuiMenu(dev);
 }
 
 BOOL WINAPI

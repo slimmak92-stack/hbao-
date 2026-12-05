@@ -122,6 +122,23 @@ float3 ReconstructNormal(float2 uv, float3 P)
 	return (dot(N, P) > 0) ? -N : N;
 }
 
+// ---- GTAO (Jimenez 2016) helpers ----
+float FastAcos(float x)
+{
+	float ax = abs(clamp(x, -1.0, 1.0));
+	float res = -0.156583 * ax + 1.5707963;
+	res *= sqrt(1.0 - ax);
+	return (x >= 0.0) ? res : (3.14159265 - res);
+}
+
+float IntegrateArc(float h1, float h2, float n)
+{
+	float cosN = cos(n);
+	float sinN = sin(n);
+	return 0.25 * (-cos(2.0 * h1 - n) + cosN + 2.0 * h1 * sinN)
+	     + 0.25 * (-cos(2.0 * h2 - n) + cosN + 2.0 * h2 * sinN);
+}
+
 // ---- NVIDIA CoarseAO_PS.hlsl: ComputeAO ----
 float ComputeAO(float3 P, float3 N, float3 S)
 {
@@ -202,28 +219,56 @@ float4 PSAO(float2 uv : TEXCOORD0) : COLOR
 	sincos(theta, st, ct);
 	float2 dir = float2(ct, st);
 
-	float smallAO = 0, largeAO = 0;
+	float3 V = normalize(-P);
+	float visibility = 0.0;
 
 	[unroll] for (int i = 0; i < NDIR; i++)
 	{
 	  [branch] if (i < nd)
 	  {
-		float ray = rnd.y * stepQ + 1.0;                        // jitter the first sample inside the first step
+		float3 sliceDir = float3(dir.x, -dir.y, 0.0);
+		float3 orthoDir = sliceDir - dot(sliceDir, V) * V;
+		float3 axis     = normalize(cross(sliceDir, V));
+		float3 projN    = N - axis * dot(N, axis);
+		float  projNLen = length(projN);
+		float  cosN     = clamp(dot(projN, V) / max(projNLen, 1e-5), -1.0, 1.0);
+		float  n        = sign(dot(projN, orthoDir)) * FastAcos(cosN);
 
-		{   // first step -> small-scale AO
-			smallAO += TapAO(P, N, uv + round(ray * dir) * texel4);   // already a pixel centre, no snap needed
-			ray += stepQ;
-		}
-		[unroll] for (int j = 1; j < NSTEP; j++)                // remaining steps -> large-scale AO
+		float maxCos1 = cos(n - 1.5707963);
+		float maxCos2 = cos(n + 1.5707963);
+
+		float ray = rnd.y * stepQ + 1.0;
+		[unroll] for (int j = 0; j < NSTEP; j++)
 		{
-			largeAO += TapAO(P, N, uv + round(ray * dir) * texel4);
+			float2 suv1 = uv + round(ray * dir) * texel4;
+			float2 suv2 = uv - round(ray * dir) * texel4;
+			if (max(abs(suv1.x - 0.5), abs(suv1.y - 0.5)) < 0.5)
+			{
+				float3 D1 = ViewPos(suv1, LinZ(suv1)) - P;
+				float  l1 = dot(D1, D1);
+				float  f1 = saturate(l1 * gCfg3.z + 1.0);
+				float  c1 = dot(D1, V) * rsqrt(max(l1, 1e-6));
+				maxCos1 = max(maxCos1, lerp(maxCos1, c1, f1));
+			}
+			if (max(abs(suv2.x - 0.5), abs(suv2.y - 0.5)) < 0.5)
+			{
+				float3 D2 = ViewPos(suv2, LinZ(suv2)) - P;
+				float  l2 = dot(D2, D2);
+				float  f2 = saturate(l2 * gCfg3.z + 1.0);
+				float  c2 = dot(D2, V) * rsqrt(max(l2, 1e-6));
+				maxCos2 = max(maxCos2, lerp(maxCos2, c2, f2));
+			}
 			ray += stepQ;
 		}
+
+		float h1 = n + max(-FastAcos(maxCos1) - n, -1.5707963);
+		float h2 = n + min( FastAcos(maxCos2) - n,  1.5707963);
+		visibility += projNLen * IntegrateArc(h1, h2, n);
 	  }
 	  dir = float2(dir.x * ca - dir.y * sa, dir.x * sa + dir.y * ca);
 	}
 
-	float ao = (smallAO * gCfg3.x + largeAO * gCfg3.y) / (nd * NSTEP);
+	float ao = saturate(1.0 - visibility / nd);
 
 	// distance fade over the last FADE_BAND of the fade distance, smoothstepped: no visible edge of the AO range
 	float fade = saturate((gCfg.w - zc) / (gCfg.w * FADE_BAND));
