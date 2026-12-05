@@ -261,7 +261,7 @@ myColourFilter(unsigned c1, unsigned c2)
 	if(DP_UNLIKELY(cam == NULL)) return;
 
 	// Force 16x anisotropic filtering for sharper angled textures
-	if(IDirect3DDevice9 *dev = (IDirect3DDevice9*)RwD3D9GetCurrentD3DDevice()){
+	if(IDirect3DDevice9 *dev = *(IDirect3DDevice9**)0xC97C28){
 		for(DWORD s = 0; s < 4; s++){
 			dev->SetSamplerState(s, D3DSAMP_MAXANISOTROPY, 16);
 			dev->SetSamplerState(s, D3DSAMP_MAGFILTER, D3DTEXF_ANISOTROPIC);
