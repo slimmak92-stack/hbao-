@@ -16,36 +16,38 @@ jobs:
         uses: microsoft/setup-msbuild@v2
 
       - name: Compile shaders
-        shell: cmd
+        shell: pwsh
         run: |
-          set "FXC="
-          for /f "delims=" %%F in ('dir /b /s "%ProgramFiles(x86)%\Windows Kits\10\bin\*\x86\fxc.exe" 2^>nul') do set "FXC=%%F"
-          if not defined FXC (
-            echo fxc.exe not found
-            exit /b 1
-          )
+          $fxc = Get-ChildItem "${env:ProgramFiles(x86)}\Windows Kits\10\bin" -Recurse -Filter fxc.exe -ErrorAction SilentlyContinue |
+            Where-Object { $_.Directory.Name -eq 'x86' } |
+            Sort-Object FullName -Descending |
+            Select-Object -First 1 -ExpandProperty FullName
+          if (-not $fxc) {
+            Write-Error "fxc.exe not found"
+            exit 1
+          }
 
-          rem ---- AO (HBAO+) ----
-          "%FXC%" /nologo /T vs_3_0 /E VS /Vn g_ssao_vs /Fh src\ssao_vs.h src\ssao.hlsl
-          "%FXC%" /nologo /T ps_3_0 /E PS_AO /D AO_QUALITY=0 /Vn g_ssao_ps_ao0 /Fh src\ssao_ps_ao0.h src\ssao.hlsl
-          "%FXC%" /nologo /T ps_3_0 /E PS_AO /D AO_QUALITY=1 /Vn g_ssao_ps_ao1 /Fh src\ssao_ps_ao1.h src\ssao.hlsl
-          "%FXC%" /nologo /T ps_3_0 /E PS_AO /D AO_QUALITY=2 /Vn g_ssao_ps_ao2 /Fh src\ssao_ps_ao2.h src\ssao.hlsl
-          "%FXC%" /nologo /T ps_3_0 /E PS_Blur /Vn g_ssao_ps_blur /Fh src\ssao_ps_blur.h src\ssao.hlsl
-          "%FXC%" /nologo /T ps_3_0 /E PS_Comp /Vn g_ssao_ps_comp /Fh src\ssao_ps_comp.h src\ssao.hlsl
+          # ---- AO (HBAO+) ----
+          & $fxc /nologo /T vs_3_0 /E VS /Vn g_ssao_vs /Fh src\ssao_vs.h src\ssao.hlsl; if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          & $fxc /nologo /T ps_3_0 /E PS_AO /D AO_QUALITY=0 /Vn g_ssao_ps_ao0 /Fh src\ssao_ps_ao0.h src\ssao.hlsl; if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          & $fxc /nologo /T ps_3_0 /E PS_AO /D AO_QUALITY=1 /Vn g_ssao_ps_ao1 /Fh src\ssao_ps_ao1.h src\ssao.hlsl; if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          & $fxc /nologo /T ps_3_0 /E PS_AO /D AO_QUALITY=2 /Vn g_ssao_ps_ao2 /Fh src\ssao_ps_ao2.h src\ssao.hlsl; if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          & $fxc /nologo /T ps_3_0 /E PS_Blur /Vn g_ssao_ps_blur /Fh src\ssao_ps_blur.h src\ssao.hlsl; if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          & $fxc /nologo /T ps_3_0 /E PS_Comp /Vn g_ssao_ps_comp /Fh src\ssao_ps_comp.h src\ssao.hlsl; if ($LASTEXITCODE) { exit $LASTEXITCODE }
 
-          rem ---- Sharpen ----
-          "%FXC%" /nologo /T vs_3_0 /E VS /Vn g_sharpen_vs /Fh src\sharpen_vs.h src\post_sharpen.hlsl
-          "%FXC%" /nologo /T ps_3_0 /E PS /Vn g_sharpen_ps /Fh src\sharpen_ps.h src\post_sharpen.hlsl
+          # ---- Sharpen ----
+          & $fxc /nologo /T vs_3_0 /E VS /Vn g_sharpen_vs /Fh src\sharpen_vs.h src\post_sharpen.hlsl; if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          & $fxc /nologo /T ps_3_0 /E PS /Vn g_sharpen_ps /Fh src\sharpen_ps.h src\post_sharpen.hlsl; if ($LASTEXITCODE) { exit $LASTEXITCODE }
 
-          rem ---- SMAA (only if SMAA.hlsl, AreaTex.h and SearchTex.h are present) ----
-          if exist src\SMAA.hlsl if exist src\AreaTex.h if exist src\SearchTex.h (
-            "%FXC%" /nologo /T vs_3_0 /E VSEdge   /Vn g_smaa_vs_edge   /Fh src\smaa_vs_edge.h   src\post_smaa.hlsl
-            "%FXC%" /nologo /T ps_3_0 /E PSEdge   /Vn g_smaa_ps_edge   /Fh src\smaa_ps_edge.h   src\post_smaa.hlsl
-            "%FXC%" /nologo /T vs_3_0 /E VSWeight /Vn g_smaa_vs_weight /Fh src\smaa_vs_weight.h src\post_smaa.hlsl
-            "%FXC%" /nologo /T ps_3_0 /E PSWeight /Vn g_smaa_ps_weight /Fh src\smaa_ps_weight.h src\post_smaa.hlsl
-            "%FXC%" /nologo /T vs_3_0 /E VSBlend  /Vn g_smaa_vs_blend  /Fh src\smaa_vs_blend.h  src\post_smaa.hlsl
-            "%FXC%" /nologo /T ps_3_0 /E PSBlend  /Vn g_smaa_ps_blend  /Fh src\smaa_ps_blend.h  src\post_smaa.hlsl
-          )
+          # ---- SMAA (only if SMAA.hlsl, AreaTex.h and SearchTex.h are present) ----
+          if ((Test-Path src\SMAA.hlsl) -and (Test-Path src\AreaTex.h) -and (Test-Path src\SearchTex.h)) {
+            & $fxc /nologo /T vs_3_0 /E VSEdge   /Vn g_smaa_vs_edge   /Fh src\smaa_vs_edge.h   src\post_smaa.hlsl; if ($LASTEXITCODE) { exit $LASTEXITCODE }
+            & $fxc /nologo /T ps_3_0 /E PSEdge   /Vn g_smaa_ps_edge   /Fh src\smaa_ps_edge.h   src\post_smaa.hlsl; if ($LASTEXITCODE) { exit $LASTEXITCODE }
+            & $fxc /nologo /T vs_3_0 /E VSWeight /Vn g_smaa_vs_weight /Fh src\smaa_vs_weight.h src\post_smaa.hlsl; if ($LASTEXITCODE) { exit $LASTEXITCODE }
+            & $fxc /nologo /T ps_3_0 /E PSWeight /Vn g_smaa_ps_weight /Fh src\smaa_ps_weight.h src\post_smaa.hlsl; if ($LASTEXITCODE) { exit $LASTEXITCODE }
+            & $fxc /nologo /T vs_3_0 /E VSBlend  /Vn g_smaa_vs_blend  /Fh src\smaa_vs_blend.h  src\post_smaa.hlsl; if ($LASTEXITCODE) { exit $LASTEXITCODE }
+            & $fxc /nologo /T ps_3_0 /E PSBlend  /Vn g_smaa_ps_blend  /Fh src\smaa_ps_blend.h  src\post_smaa.hlsl; if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          }
 
       - name: Download Premake5
         shell: pwsh
