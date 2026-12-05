@@ -8,6 +8,6 @@ struct RpAtomic
 {
 	char _pad0[0x48];
 	RpAtomicCallBackRender renderCallBack; // 0x48
-	char _pad1[0x14];                      // 0x4C..0x5F
-	RxPipeline *pipeline;                  // 0x60
+	char _pad1[0x18];                      // 0x4C..0x63
+	RxPipeline *pipeline;                  // 0x64
 };
