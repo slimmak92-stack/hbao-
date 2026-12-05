@@ -181,8 +181,7 @@ zwriteOn(void)
 
 typedef void (__cdecl *DPColourFilterFn)(unsigned c1, unsigned c2);
 static DPColourFilterFn oColourFilter = (DPColourFilterFn)0x703650;
-static void __cdecl static void __cdecl
-myColourFilter(unsigned c1, unsigned c2);
+static void __cdecl myColourFilter(unsigned c1, unsigned c2);
 
 // first rendered frame = every other ASI is loaded; hook the filter now so we chain behind them
 static void
@@ -298,7 +297,6 @@ static void DrawImGuiMenu(IDirect3DDevice9 *dev)
 
 	ImGui::SetNextWindowSize(ImVec2(340, 360), ImGuiCond_FirstUseEver);
 	if(ImGui::Begin("DualPass Settings (F11)", &g_menuOpen)){
-		ImGui::Checkbox("DualPass", (bool*)&cfg.dualPassDefault);
 		ImGui::Checkbox("AO (GTAO)", (bool*)&cfg.ssao);
 		ImGui::SliderInt("AO Quality", &cfg.ssaoCfg.quality, 0, 2);
 		ImGui::SliderFloat("AO Radius", &cfg.ssaoCfg.radius, 0.5f, 10.0f);
