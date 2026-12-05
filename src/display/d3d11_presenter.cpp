@@ -8,6 +8,8 @@
 #include "depth_pyramid_cs_bc.h"
 #include "world_lighting_bc.h"
 
+#include <vector>
+
 namespace {
 // Minimal 3D LUT container (the .cube file loader is not part of this build; only the brightness ramp is generated).
 struct Lut3DData {
@@ -1419,7 +1421,7 @@ ID3D11ShaderResourceView *D3D11Presenter::RenderSsr(int slot, int quality, bool 
 		cb->timeSec    = (float)(GetTickCount() & 0xFFFFFu) * 0.001f;
 		cb->roadGridOrigin[0] = cb->roadGridOrigin[1] = 0.0f;
 		cb->roadGridSpacing = 0.0f;
-		cb->unknownMaterialOffset = kUnknownMaterialOffset;
+		cb->unknownMaterialOffset = 0.0f;
 		memcpy(cb->actorCrop, cam.actorCrop, sizeof(cb->actorCrop));
 		memcpy(cb->actorGround, cam.actorGround, sizeof(cb->actorGround));
 		if (!m_actorSrv[slot]) cb->actorCrop[2] = 0;
