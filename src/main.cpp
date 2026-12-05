@@ -315,9 +315,12 @@ static void DrawImGuiMenu(IDirect3DDevice9 *dev)
 
 	ImGui::SetNextWindowSize(ImVec2(340, 360), ImGuiCond_FirstUseEver);
 	if(ImGui::Begin("DualPass Settings (Insert)", &g_menuOpen)){
-		ImGui::Checkbox("AO (GTAO)", (bool*)&cfg.ssao);
+		ImGui::Checkbox("DualPass", (bool*)&cfg.global);
+		ImGui::SliderInt("ZWrite Threshold", &cfg.zwriteThreshold, 0, 255);
+		ImGui::Separator();
+		ImGui::Checkbox("AO (HBAO+)", (bool*)&cfg.ssao);
 		ImGui::SliderInt("AO Quality", &cfg.ssaoCfg.quality, 0, 2);
-		ImGui::SliderFloat("AO Radius", &cfg.ssaoCfg.radius, 0.5f, 10.0f);
+		ImGui::SliderFloat("AO Radius", &cfg.ssaoCfg.radius, 0.5f, 30.0f);
 		ImGui::SliderFloat("AO Intensity", &cfg.ssaoCfg.intensity, 0.1f, 3.0f);
 		ImGui::SliderFloat("AO Power", &cfg.ssaoCfg.power, 0.5f, 4.0f);
 		ImGui::SliderFloat("AO Bias", &cfg.ssaoCfg.bias, 0.0f, 0.5f);
