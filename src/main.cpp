@@ -255,7 +255,6 @@ CPlantMgr_Initialise_hook(void)
 }
 
 // once per frame, after the game's colour filter: AO, then SMAA, both before the HUD
-static void __cdecl
 extern IMGUI_IMPL_API LRESULT ImGui_ImplWin32_WndProcHandler(HWND hWnd, UINT msg, WPARAM wParam, LPARAM lParam);
 
 static bool g_imguiInit = false;
