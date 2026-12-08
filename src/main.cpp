@@ -223,7 +223,7 @@ firstFrameInit(void)
 	gGetState = (DPStateFn)*(DWORD*)(g + 0x24);
 	if(gSetState == NULL || gGetState == NULL){ gSetState = gGetState = NULL; return; }
 	gInitDone = true;
-	if(cfg.ssao || cfg.sky.on || cfg.postCfg.smaa || cfg.postCfg.sharpen){
+	{                                                  // always: the Insert menu and every post effect live in this hook
 		uint32_t prev = PTRFROMCALL(0x704D1E);
 		if(prev != (uint32_t)myColourFilter){
 			oColourFilter = (DPColourFilterFn)prev;
