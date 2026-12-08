@@ -324,6 +324,26 @@ static int updateGovernor(const SSAOConfig *c)
 	return gLevel == 0 ? c->quality : 0;
 }
 
+// Depth-only entry for passes that sample the INTZ depth (the sky pass): installs the INTZ swap without running the AO.
+void SSAO_EnsureDepth(void)
+{
+	IDirect3DDevice9 *dev = gDev;
+	if(!dev || gFailed) return;
+	if(dev != gLastDev){
+		dropAll();
+		gLastDev = dev;
+		readBackbufferSize(dev);
+		if(!gHooked) installHooks(dev);
+	}
+	if(!gDepthSurf){
+		IDirect3DSurface9 *cur = NULL;
+		if(SUCCEEDED(dev->GetDepthStencilSurface(&cur)) && cur){
+			dev->SetDepthStencilSurface(cur);
+			cur->Release();
+		}
+	}
+}
+
 void SSAO_Apply(float nearZ, float farZ, float vwX, float vwY, const SSAOConfig *c)
 {
 	IDirect3DDevice9 *dev = gDev;

@@ -23,6 +23,10 @@ project "dualpass"
 		'fxc /nologo /O3 /T ps_3_0 /E PSAO /Vn g_psAO2 /D NDIR=8 /D NSTEP=4 /Fh ..\\src\\ssao_ps_ao2.h ..\\src\\ssao.hlsl',
 		'fxc /nologo /O3 /T vs_3_0 /E VSMain /Vn g_vsSharpen /Fh ..\\src\\sharpen_vs.h ..\\src\\post_sharpen.hlsl',
 		'fxc /nologo /O3 /T ps_3_0 /E PSSharpen /Vn g_psSharpen /Fh ..\\src\\sharpen_ps.h ..\\src\\post_sharpen.hlsl',
+		'fxc /nologo /O3 /T vs_3_0 /E VSMain /Vn g_vsFx /Fh ..\\src\\fx_vs.h ..\\src\\post_fx.hlsl',
+		'fxc /nologo /O3 /T ps_3_0 /E PSGrade /Vn g_psFxGrade /Fh ..\\src\\fx_ps_grade.h ..\\src\\post_fx.hlsl',
+		'fxc /nologo /O3 /T ps_3_0 /E PSStretch /Vn g_psFxStretch /Fh ..\\src\\fx_ps_stretch.h ..\\src\\post_fx.hlsl',
+		'fxc /nologo /O3 /T ps_3_0 /E PSSky /Vn g_psFxSky /Fh ..\\src\\fx_ps_sky.h ..\\src\\post_fx.hlsl',
 		'fxc /nologo /O3 /T ps_3_0 /E PSBlur /Vn g_psBlur /Fh ..\\src\\ssao_ps_blur.h ..\\src\\ssao.hlsl',
 		'fxc /nologo /O3 /T ps_3_0 /E PSComp /Vn g_psComp /Fh ..\\src\\ssao_ps_comp.h ..\\src\\ssao.hlsl',
 	}

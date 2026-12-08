@@ -40,6 +40,7 @@
 #include "MemoryMgr.h"
 #include "ssao.h"
 #include "post.h"
+#include "fx.h"
 
 #define DP_INLINE __forceinline
 #define DP_LIKELY(x)   (x)
@@ -75,6 +76,7 @@ static struct {
 	int zwriteThreshold;
 	unsigned mask;                               // [BRANCH] folded category flags
 	int ssao; SSAOConfig ssaoCfg;
+	int fx;                                      // panel fx passes (colour grade / stretch / sky), driven by cm_panel.lua
 	PostConfig postCfg;
 } cfg;
 
@@ -103,6 +105,7 @@ readConfig(HINSTANCE hInst)
 	cfg.grass   = readInt("DualPass", "dualPassGrass", -1, path);
 	cfg.building = readInt("DualPass", "dualPassBuilding", -1, path);
 	cfg.zwriteThreshold = readInt("DualPass", "zwriteThreshold", 128, path);
+	cfg.fx            = readInt("Fx", "fx", 1, path);
 	cfg.ssao          = readInt("AO", "ssao", 0, path);
 	cfg.ssaoCfg.quality     = readInt("AO", "quality", 1, path);
 	if(cfg.ssaoCfg.quality < 0) cfg.ssaoCfg.quality = 0;
@@ -190,7 +193,7 @@ firstFrameInit(void)
 	DWORD g = *(DWORD*)0xC97B24;
 	gSetState = (DPStateFn)*(DWORD*)(g + 0x20);
 	gGetState = (DPStateFn)*(DWORD*)(g + 0x24);
-	if(cfg.ssao || cfg.postCfg.smaa || cfg.postCfg.sharpen){
+	if(cfg.ssao || cfg.fx || cfg.postCfg.smaa || cfg.postCfg.sharpen){
 		uint32_t prev = PTRFROMCALL(0x704D1E);
 		if(prev != (uint32_t)myColourFilter){
 			oColourFilter = (DPColourFilterFn)prev;
@@ -306,6 +309,7 @@ static void SaveIni()
 	};
 	wrInt("DualPass", "dualPass", cfg.global);
 	wrInt("DualPass", "zwriteThreshold", cfg.zwriteThreshold);
+	wrInt("Fx", "fx", cfg.fx);
 	wrInt("AO", "ssao", cfg.ssao);
 	wrInt("AO", "quality", cfg.ssaoCfg.quality);
 	wrInt("AO", "radius", (int)(cfg.ssaoCfg.radius * 10.0f + 0.5f));
@@ -381,8 +385,28 @@ myColourFilter(unsigned c1, unsigned c2)
 	}
 
 	// AFTER the colour filter so the AO is not tinted by it
-	if(cfg.ssao)
-		SSAO_Apply(cam->nearPlane, cam->farPlane, cam->viewWindow.x, cam->viewWindow.y, &cfg.ssaoCfg);
+	FxSettings *fs = Fx_Settings();
+	int aoOn = cfg.ssao;
+	SSAOConfig aoCfg = cfg.ssaoCfg;
+	if(fs->aoCtl){                                  // the MoonLoader panel overrides ssao / quality / intensity
+		aoOn = fs->aoOn;
+		aoCfg.quality = fs->aoQuality < 0 ? 0 : (fs->aoQuality > 2 ? 2 : fs->aoQuality);
+		aoCfg.intensity = fs->aoIntensity < 0.1f ? 0.1f : (fs->aoIntensity > 3.0f ? 3.0f : fs->aoIntensity);
+	}
+	if(aoOn)
+		SSAO_Apply(cam->nearPlane, cam->farPlane, cam->viewWindow.x, cam->viewWindow.y, &aoCfg);
+	if(cfg.fx){
+		// camera frame LTM = world-space right / up / at (Z up). Assumes RwFrame::ltm is current after RwCameraBeginUpdate.
+		RwFrame *fr = (RwFrame*)cam->object.object.parent;
+		if(fr){
+			FxCamera fc;
+			fc.nearZ = cam->nearPlane; fc.farZ = cam->farPlane; fc.vwX = cam->viewWindow.x; fc.vwY = cam->viewWindow.y;
+			fc.right[0] = fr->ltm.right.x; fc.right[1] = fr->ltm.right.y; fc.right[2] = fr->ltm.right.z;
+			fc.up[0] = fr->ltm.up.x;       fc.up[1] = fr->ltm.up.y;       fc.up[2] = fr->ltm.up.z;
+			fc.at[0] = fr->ltm.at.x;       fc.at[1] = fr->ltm.at.y;       fc.at[2] = fr->ltm.at.z;
+			Fx_Apply(&fc);
+		}
+	}
 	if(cfg.postCfg.smaa || cfg.postCfg.sharpen)
 		Post_Apply(&cfg.postCfg);
 	if(IDirect3DDevice9 *dev = *(IDirect3DDevice9**)0xC97C28)

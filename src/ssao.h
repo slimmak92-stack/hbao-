@@ -26,3 +26,6 @@ void SSAO_Apply(float nearZ, float farZ, float viewWinX, float viewWinY, const S
 // Other passes may sample it. Valid only while SSAO is enabled.
 struct IDirect3DTexture9;
 IDirect3DTexture9 *SSAO_GetDepthTexture(void);
+
+// Installs the INTZ depth swap without drawing any AO, so SSAO_GetDepthTexture works with the AO switched off.
+void SSAO_EnsureDepth(void);
