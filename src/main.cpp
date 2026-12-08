@@ -72,6 +72,7 @@ WRAPPER RxPipeline *RxPipelineExecute(RxPipeline *pipeline, void *data, RwBool h
 
 // ---------- config: one static POD, read once ----------
 enum { M_DEF = 1, M_VEH = 2, M_PED = 4, M_GRASS = 8, M_BLDG = 16 };
+static unsigned gMaskFull;                           // per-category mask from the ini (kept for the menu toggle)
 static struct {
 	int global, def, vehicle, ped, grass, building;
 	int zwriteThreshold;
@@ -132,6 +133,15 @@ readConfig(HINSTANCE hInst)
 	if(cfg.ssaoCfg.blurSharpness > 16.0f) cfg.ssaoCfg.blurSharpness = 16.0f;
 	cfg.ssaoCfg.fadeDist    = (float)readInt("AO", "fadeDistance", 60, path);
 	cfg.ssaoCfg.maxRadiusPx = readInt("AO", "maxRadiusPx", 48, path);
+	cfg.ssaoCfg.floorV      = readInt("AO", "floor", 15, path) / 100.0f;
+	cfg.ssaoCfg.fadeBand    = readInt("AO", "fadeBand", 55, path) / 100.0f;
+	cfg.ssaoCfg.nearFade    = readInt("AO", "nearFade", 0, path) / 10.0f;
+	cfg.ssaoCfg.farGrow     = readInt("AO", "farRadiusGrow", 0, path) / 100.0f;
+	cfg.ssaoCfg.tint[0]     = readInt("AO", "tintR", 255, path) / 255.0f;
+	cfg.ssaoCfg.tint[1]     = readInt("AO", "tintG", 255, path) / 255.0f;
+	cfg.ssaoCfg.tint[2]     = readInt("AO", "tintB", 255, path) / 255.0f;
+	cfg.ssaoCfg.tintStrength = readInt("AO", "tintStrength", 0, path) / 100.0f;
+	cfg.ssaoCfg.compDepth   = readInt("AO", "depthTolerance", 9, path) / 10000.0f;
 	cfg.ssaoCfg.minFps      = (float)readInt("AO", "minFps", 45, path);
 	cfg.ssaoCfg.toggleKey   = readInt("AO", "toggleKey", 120, path);   // 120 = F9
 	cfg.ssaoCfg.debugView   = readInt("AO", "debugView", 0, path);
@@ -169,18 +179,23 @@ readConfig(HINSTANCE hInst)
 // ---------- dual pass core ----------
 // Pass 1: alpha >= threshold, z-write ON.  Pass 2: alpha < threshold, z-write OFF (no depth holes).
 static DP_INLINE RxPipeline*
-executeDual(RxPipeline *pipe, RpAtomic *atomic)
+executeDual(RxPipeline *pipe, RpAtomic *atomic, int zwrite)
 {
 	int alphatest, alpharef;
 	GETRS(rwRENDERSTATEALPHATESTFUNCTION, &alphatest);
 	GETRS(rwRENDERSTATEALPHATESTFUNCTIONREF, &alpharef);
 	SETRS(rwRENDERSTATEALPHATESTFUNCTIONREF, cfg.zwriteThreshold);
 	SETRS(rwRENDERSTATEALPHATESTFUNCTION, rwALPHATESTFUNCTIONGREATEREQUAL);
-	RxPipelineExecute(pipe, atomic, 1);
+	RxPipeline *p1 = RxPipelineExecute(pipe, atomic, 1);
+	if(p1 == NULL){                                   // pass 1 failed: restore states and report failure, no 2nd pass
+		SETRS(rwRENDERSTATEALPHATESTFUNCTION, alphatest);
+		SETRS(rwRENDERSTATEALPHATESTFUNCTIONREF, alpharef);
+		return NULL;
+	}
 	SETRS(rwRENDERSTATEZWRITEENABLE, FALSE);
 	SETRS(rwRENDERSTATEALPHATESTFUNCTION, rwALPHATESTFUNCTIONLESS);
 	pipe = RxPipelineExecute(pipe, atomic, 1);
-	SETRS(rwRENDERSTATEZWRITEENABLE, TRUE);
+	SETRS(rwRENDERSTATEZWRITEENABLE, zwrite);         // put back what the caller had, not a blind TRUE
 	SETRS(rwRENDERSTATEALPHATESTFUNCTION, alphatest);
 	SETRS(rwRENDERSTATEALPHATESTFUNCTIONREF, alpharef);
 	return pipe;
@@ -228,19 +243,20 @@ myDefaultCallback(RpAtomic *atomic)
 	RxPipeline *pipe = atomic->pipeline;
 	const unsigned mask = cfg.mask;
 	int dodual = 0;
+	int zw = 1;                                       // z-write state to restore after the dual pass
 
 	if(pipe == NULL){
 		pipe = *(RxPipeline**)(*(DWORD*)0xC97B24 + 0x3C + defaultPipeIdx);
 		dodual = (mask & M_DEF) && zwriteOn();
 	}else if(pipe == skinPipe){
-		dodual = (mask & M_PED) != 0;                 // [STATE] peds: no zwrite query
+		if(mask & M_PED){ zw = zwriteOn(); dodual = zw; }   // peds: only split when z-write is really on
 	}else if(pipe == carPipe){
 		dodual = (mask & M_VEH) && zwriteOn();
 	}else if(pipe == bldgPipe || pipe == bldgDNPipe){
 		dodual = (mask & M_BLDG) && zwriteOn();
 	}
 
-	pipe = dodual ? executeDual(pipe, atomic) : RxPipelineExecute(pipe, atomic, 1);
+	pipe = dodual ? executeDual(pipe, atomic, zw) : RxPipelineExecute(pipe, atomic, 1);
 	return pipe ? atomic : NULL;
 }
 
@@ -257,7 +273,7 @@ grassRenderCallback(RpAtomic *atomic)
 
 	if((cfg.mask & M_GRASS) && gInitDone){
 		SETRS(rwRENDERSTATEZWRITEENABLE, TRUE);
-		pipe = executeDual(pipe, atomic);
+		pipe = executeDual(pipe, atomic, TRUE);
 	}else
 		pipe = RxPipelineExecute(pipe, atomic, 1);
 	return pipe ? atomic : NULL;
@@ -336,6 +352,21 @@ static void SaveIni()
 	wrInt("AO", "intensity", (int)(cfg.ssaoCfg.intensity * 100.0f + 0.5f));
 	wrInt("AO", "power", (int)(cfg.ssaoCfg.power * 100.0f + 0.5f));
 	wrInt("AO", "bias", (int)(cfg.ssaoCfg.bias * 100.0f + 0.5f));
+	wrInt("AO", "smallScale", (int)(cfg.ssaoCfg.smallScale * 100.0f + 0.5f));
+	wrInt("AO", "largeScale", (int)(cfg.ssaoCfg.largeScale * 100.0f + 0.5f));
+	wrInt("AO", "blurSharpness", (int)(cfg.ssaoCfg.blurSharpness + 0.5f));
+	wrInt("AO", "normalPower", (int)(cfg.ssaoCfg.normalPower + 0.5f));
+	wrInt("AO", "fadeDistance", (int)(cfg.ssaoCfg.fadeDist + 0.5f));
+	wrInt("AO", "maxRadiusPx", cfg.ssaoCfg.maxRadiusPx);
+	wrInt("AO", "floor", (int)(cfg.ssaoCfg.floorV * 100.0f + 0.5f));
+	wrInt("AO", "fadeBand", (int)(cfg.ssaoCfg.fadeBand * 100.0f + 0.5f));
+	wrInt("AO", "nearFade", (int)(cfg.ssaoCfg.nearFade * 10.0f + 0.5f));
+	wrInt("AO", "farRadiusGrow", (int)(cfg.ssaoCfg.farGrow * 100.0f + 0.5f));
+	wrInt("AO", "tintR", (int)(cfg.ssaoCfg.tint[0] * 255.0f + 0.5f));
+	wrInt("AO", "tintG", (int)(cfg.ssaoCfg.tint[1] * 255.0f + 0.5f));
+	wrInt("AO", "tintB", (int)(cfg.ssaoCfg.tint[2] * 255.0f + 0.5f));
+	wrInt("AO", "tintStrength", (int)(cfg.ssaoCfg.tintStrength * 100.0f + 0.5f));
+	wrInt("AO", "depthTolerance", (int)(cfg.ssaoCfg.compDepth * 10000.0f + 0.5f));
 	wrInt("Sky", "sky", cfg.sky.on);
 	wrInt("Sky", "flipX", cfg.sky.flipX);
 	wrInt("Sky", "start", (int)(cfg.sky.start * 100.0f + 0.5f));
@@ -365,10 +396,10 @@ static void DrawImGuiMenu(IDirect3DDevice9 *dev)
 	ImGui_ImplWin32_NewFrame();
 	ImGui::NewFrame();
 
-	ImGui::SetNextWindowSize(ImVec2(340, 380), ImGuiCond_FirstUseEver);
+	ImGui::SetNextWindowSize(ImVec2(380, 560), ImGuiCond_FirstUseEver);
 	if(ImGui::Begin("DualPass Settings (Insert)", &g_menuOpen)){
 		if(ImGui::Checkbox("DualPass", (bool*)&cfg.global))
-			cfg.mask = cfg.global ? 0x1F : 0;
+			cfg.mask = cfg.global ? (gMaskFull ? gMaskFull : 0x1Fu) : 0;
 		ImGui::SliderInt("ZWrite Threshold", &cfg.zwriteThreshold, 0, 255);
 		ImGui::Separator();
 		ImGui::Checkbox("AO (HBAO+)", (bool*)&cfg.ssao);
@@ -377,6 +408,21 @@ static void DrawImGuiMenu(IDirect3DDevice9 *dev)
 		ImGui::SliderFloat("AO Intensity", &cfg.ssaoCfg.intensity, 0.1f, 3.0f);
 		ImGui::SliderFloat("AO Power", &cfg.ssaoCfg.power, 0.5f, 4.0f);
 		ImGui::SliderFloat("AO Bias", &cfg.ssaoCfg.bias, 0.0f, 0.5f);
+		if(ImGui::CollapsingHeader("AO range / advanced", ImGuiTreeNodeFlags_DefaultOpen)){
+			ImGui::SliderFloat("Fade distance", &cfg.ssaoCfg.fadeDist, 10.0f, 500.0f);
+			ImGui::SliderFloat("Fade softness", &cfg.ssaoCfg.fadeBand, 0.05f, 1.0f);
+			ImGui::SliderFloat("Near fade", &cfg.ssaoCfg.nearFade, 0.0f, 20.0f);
+			ImGui::SliderFloat("Far radius growth", &cfg.ssaoCfg.farGrow, 0.0f, 4.0f);
+			ImGui::SliderInt("Max radius (px)", &cfg.ssaoCfg.maxRadiusPx, 8, 160);
+			ImGui::SliderFloat("Small scale (contact)", &cfg.ssaoCfg.smallScale, 0.0f, 2.0f);
+			ImGui::SliderFloat("Large scale (broad)", &cfg.ssaoCfg.largeScale, 0.0f, 2.0f);
+			ImGui::SliderFloat("Min brightness (floor)", &cfg.ssaoCfg.floorV, 0.0f, 0.9f);
+			ImGui::SliderFloat("Blur sharpness", &cfg.ssaoCfg.blurSharpness, 0.0f, 16.0f);
+			ImGui::SliderFloat("Normal power", &cfg.ssaoCfg.normalPower, 1.0f, 32.0f);
+			ImGui::SliderFloat("Depth tolerance", &cfg.ssaoCfg.compDepth, 0.0001f, 0.01f, "%.4f");
+			ImGui::ColorEdit3("Shadow tint", cfg.ssaoCfg.tint);
+			ImGui::SliderFloat("Tint strength", &cfg.ssaoCfg.tintStrength, 0.0f, 1.0f);
+		}
 		ImGui::Separator();
 		if(ImGui::Checkbox("Sky panorama", (bool*)&cfg.sky.on) && cfg.sky.on) SSAO_EnsureDepth();
 		if(Sky_Count() > 0){
@@ -458,6 +504,7 @@ DllMain(HINSTANCE hInst, DWORD reason, LPVOID)
 		cfg.mask = (cfg.def ? M_DEF : 0) | (cfg.vehicle ? M_VEH : 0) | (cfg.ped ? M_PED : 0) |
 		           (cfg.grass ? M_GRASS : 0) | (cfg.building ? M_BLDG : 0);
 
+		gMaskFull = cfg.mask;
 		InjectHook(0x7491C0, myDefaultCallback, PATCH_JUMP);   // default atomics, peds, vehicles, map objects
 		if(*(BYTE*)0x5BF8EA == 0xE8){                          // grass: only hook a real CALL, keep its current target
 			ExtractCall(&oPlantInit, 0x5BF8EA);

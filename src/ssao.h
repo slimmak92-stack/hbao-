@@ -17,6 +17,13 @@ struct SSAOConfig {
 	float minFps;        // adaptive quality: drop quality when FPS stays below this. 0 = off
 	int   toggleKey;     // virtual-key code. Press to cycle: AO on -> AO-only debug view -> AO off. 0 = none
 	int   debugView;     // 1 = start in the AO-only debug view
+	float floorV;        // minimum brightness AO can reach after the power (0..0.9). Lower = darker darks
+	float fadeBand;      // distance fade width as a fraction of fadeDist (0.05..1). Small = sharp cut, large = soft
+	float nearFade;      // AO ramps in over this many units from the camera (0 = off)
+	float farGrow;       // radius growth with distance: radius * (1 + farGrow) at fadeDist (0 = constant radius)
+	float tint[3];       // colour of the occluded areas (0..1 each)
+	float tintStrength;  // 0 = grey AO, 1 = full tint
+	float compDepth;     // depth tolerance of the upsample (relative). Higher = softer, may bleed over edges
 	int   interval;      // AO is recomputed every N frames (cheap composite every frame). 0 = auto by FPS
 };
 

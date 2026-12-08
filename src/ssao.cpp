@@ -396,6 +396,12 @@ void SSAO_Apply(float nearZ, float farZ, float vwX, float vwY, const SSAOConfig 
 	float cf[4]  = { c->normalPower, c->blurSharpness, (float)c->maxRadiusPx, c->fadeDist };
 	float cf2[4] = { c->power, 1.0f / (float)gHW, 1.0f / (float)gHH, (float)gAOScale };
 	float cf3[4] = { smallA, largeA, -1.0f / (R * R), bias };
+	float ex[4]  = { c->floorV < 0.0f ? 0.0f : (c->floorV > 0.9f ? 0.9f : c->floorV),
+	                 c->fadeBand < 0.05f ? 0.05f : (c->fadeBand > 1.0f ? 1.0f : c->fadeBand),
+	                 c->nearFade < 0.0f ? 0.0f : c->nearFade,
+	                 c->farGrow < 0.0f ? 0.0f : c->farGrow };
+	float tn[4]  = { c->tint[0], c->tint[1], c->tint[2], c->tintStrength < 0.0f ? 0.0f : (c->tintStrength > 1.0f ? 1.0f : c->tintStrength) };
+	float ex2[4] = { c->compDepth < 0.0001f ? 0.0001f : c->compDepth, 0, 0, 0 };
 	float dirH[4] = { 1.0f / (float)gHW, 0, 0, 0 };
 	float dirV[4] = { 0, 1.0f / (float)gHH, 0, 0 };
 
@@ -417,6 +423,9 @@ void SSAO_Apply(float nearZ, float farZ, float vwX, float vwY, const SSAOConfig 
 	dev->SetPixelShaderConstantF(2, cf, 1);
 	dev->SetPixelShaderConstantF(3, cf2, 1);
 	dev->SetPixelShaderConstantF(5, cf3, 1);
+	dev->SetPixelShaderConstantF(6, ex, 1);
+	dev->SetPixelShaderConstantF(7, tn, 1);
+	dev->SetPixelShaderConstantF(9, ex2, 1);
 
 	for(int s = 0; s < 3; s++){
 		DWORD f = D3DTEXF_POINT;            // every tap is at a texel centre; also needs no fp filtering

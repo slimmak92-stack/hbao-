@@ -28,6 +28,9 @@ float4 gCfg  : register(c2);   // x = normal-match exponent, y = blur sharpness,
 float4 gCfg2 : register(c3);   // x = power, y = 1/aoW, z = 1/aoH, w = AO texel size in full-res px (1 or 2)
 float4 gDir  : register(c4);   // blur step in uv units (one AO texel along X or Y)
 float4 gCfg3 : register(c5);   // x = small-scale amount, y = large-scale amount, z = -1/R^2, w = NDotV bias
+float4 gExtra : register(c6);   // x = AO floor (min brightness), y = fade band (fraction of fadeDistance), z = near fade distance, w = far radius growth
+float4 gTint  : register(c7);   // rgb = colour of the occluded areas, w = tint strength 0..1
+float4 gExtra2: register(c9);   // x = upsample depth tolerance (relative to depth)
 float4 gRT   : register(c8);   // VS only: 1/width, 1/height of the current render target
 
 #ifndef NDIR
@@ -37,20 +40,7 @@ float4 gRT   : register(c8);   // VS only: 1/width, 1/height of the current rend
 #define NSTEP 4
 #endif
 
-// ---- Look tuning (overcast) ---------------------------------------------------------------
-// Final AO never goes darker than this (1 = no AO, 0 = black). Applied AFTER pow(power).
-#ifndef AO_FLOOR
-#define AO_FLOOR 0.15
-#endif
-// Width of the distance fade as a fraction of fadeDistance: AO fades out over the last
-// FADE_BAND * fadeDistance (0.35 = narrow, 0.55 = wide and soft).
-#ifndef FADE_BAND
-#define FADE_BAND 0.55
-#endif
-// Depth tolerance of the upsample, relative to depth (was 0.0004). Bigger = softer, still no sky bleed.
-#ifndef COMP_DEPTH_REL
-#define COMP_DEPTH_REL 0.0009
-#endif
+// Look tuning is now runtime: gExtra / gTint / gExtra2 (see dualpass.ini [AO]).
 
 struct VSOut { float4 pos : POSITION; float2 uv : TEXCOORD0; };
 
@@ -123,26 +113,26 @@ float3 ReconstructNormal(float2 uv, float3 P)
 }
 
 // ---- NVIDIA CoarseAO_PS.hlsl: ComputeAO ----
-float ComputeAO(float3 P, float3 N, float3 S)
+float ComputeAO(float3 P, float3 N, float3 S, float invR2)
 {
 	float3 V = S - P;
 	float VdotV = dot(V, V);
 	float NdotV = dot(N, V) * rsqrt(max(VdotV, 1e-6));
 	// Smoothstep falloff instead of NVIDIA's linear saturate(1 - |V|^2/R^2): the tail goes to 0 gently,
 	// far samples at the edge of the radius add almost nothing (no hard AO rim, no dark blobs).
-	float f = saturate(VdotV * gCfg3.z + 1.0);
+	float f = saturate(VdotV * invR2 + 1.0);
 	f = f * f * (3.0 - 2.0 * f);
 	return saturate(NdotV - gCfg3.w) * f;                                // cosine term * smooth falloff
 }
 
 // One lattice tap. Taps that fall outside the screen contribute nothing: clamped addressing would
 // otherwise repeat the edge depth and fake occluders along the screen border.
-float TapAO(float3 P, float3 N, float2 suv)
+float TapAO(float3 P, float3 N, float2 suv, float invR2)
 {
 	float3 S = ViewPos(suv, LinZ(suv));
 	float2 o = abs(suv - 0.5);
 	float inside = (max(o.x, o.y) < 0.5) ? 1.0 : 0.0;
-	return ComputeAO(P, N, S) * inside;
+	return ComputeAO(P, N, S, invR2) * inside;
 }
 
 // ------------------------------------------------------------------------------------
@@ -173,7 +163,10 @@ float4 PSAO(float2 uv : TEXCOORD0) : COLOR
 
 	float zc  = gProj.x / (gProj.y - d0 * gProj.z);
 	float zs0 = min(zc, 60000.0);                              // what the blur passes see as depth
-	float rPx = gProj.w / (2.0 * gView.x * zc) / gView.z;      // AO radius in full-res pixels
+	// radius grows with distance: x(1 + farGrow) at the fade distance (bigger, softer AO far away)
+	float grow = 1.0 + gExtra.w * saturate(zc / max(gCfg.w, 1.0));
+	float invR2 = gCfg3.z / (grow * grow);
+	float rPx = gProj.w * grow / (2.0 * gView.x * zc) / gView.z;   // AO radius in full-res pixels
 
 	// early-out: sky, beyond the fade distance, or a footprint smaller than the first lattice step (4 px)
 	[branch] if (d0 >= 0.9999 || zc > gCfg.w || rPx < 4.0)
@@ -211,12 +204,12 @@ float4 PSAO(float2 uv : TEXCOORD0) : COLOR
 		float ray = rnd.y * stepQ + 1.0;                        // jitter the first sample inside the first step
 
 		{   // first step -> small-scale AO
-			smallAO += TapAO(P, N, uv + round(ray * dir) * texel4);   // already a pixel centre, no snap needed
+			smallAO += TapAO(P, N, uv + round(ray * dir) * texel4, invR2);   // already a pixel centre, no snap needed
 			ray += stepQ;
 		}
 		[unroll] for (int j = 1; j < NSTEP; j++)                // remaining steps -> large-scale AO
 		{
-			largeAO += TapAO(P, N, uv + round(ray * dir) * texel4);
+			largeAO += TapAO(P, N, uv + round(ray * dir) * texel4, invR2);
 			ray += stepQ;
 		}
 	  }
@@ -226,8 +219,10 @@ float4 PSAO(float2 uv : TEXCOORD0) : COLOR
 	float ao = (smallAO * gCfg3.x + largeAO * gCfg3.y) / (nd * NSTEP);
 
 	// distance fade over the last FADE_BAND of the fade distance, smoothstepped: no visible edge of the AO range
-	float fade = saturate((gCfg.w - zc) / (gCfg.w * FADE_BAND));
+	float fade = saturate((gCfg.w - zc) / (gCfg.w * max(gExtra.y, 0.01)));
 	fade = fade * fade * (3.0 - 2.0 * fade);
+	float nf = saturate(zc / max(gExtra.z, 0.001));            // near fade: AO ramps in over the first gExtra.z units
+	fade *= nf * nf * (3.0 - 2.0 * nf);
 	float occ = saturate(ao * 2.0) * fade;                      // NVIDIA: saturate(1 - AO*2)
 	return float4(1.0 - occ, zs0, N.xy);                        // raw visibility; floor + power come in PSComp
 }
@@ -299,18 +294,20 @@ float4 PSComp(float2 uv : TEXCOORD0) : COLOR
 		// best match still wins smoothly (no blocky thin objects, no light fringe along silhouettes).
 		// COMP_DEPTH_REL sets the depth tolerance (relative to depth).
 		float  dz = s.y - zc;
-		float  w  = wb * NormalWeight(Nc, DecodeN(s.zw)) / (dz * dz + zc * zc * COMP_DEPTH_REL + 0.0025);
+		float  w  = wb * NormalWeight(Nc, DecodeN(s.zw)) / (dz * dz + zc * zc * gExtra2.x + 0.0025);
 		sum  += s.x * w;
 		wsum += w;
 	}
 
 	float ao = pow(saturate(sum / wsum), gCfg2.x);     // NVIDIA: pow(AO, PowerExponent) after the blur
-	float v  = AO_FLOOR + (1.0 - AO_FLOOR) * ao;       // floor AFTER the power, so it is a real minimum
+	float v  = gExtra.x + (1.0 - gExtra.x) * ao;       // floor AFTER the power, so it is a real minimum
 
 	// Dither against 8-bit banding of smooth AO gradients: triangular distribution, +-1/255.
 	// Fully open pixels (sky, far field, v ~ 1) are left untouched so they do not shimmer.
 	float2 pix = uv / gView.zw;
 	float  tri = IGN(pix) + IGN(pix + 5.588238) - 1.0;
 	v = (v > 0.9995) ? 1.0 : saturate(v + tri * (1.0 / 255.0));
-	return float4(v, v, v, 1);
+	// optional tint of the occluded areas (1 at v = 1, gTint.rgb at v = 0)
+	float3 col = lerp(float3(v, v, v), lerp(gTint.rgb, float3(1, 1, 1), v), gTint.w);
+	return float4(col, 1);
 }
