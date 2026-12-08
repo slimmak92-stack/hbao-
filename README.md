@@ -7,7 +7,7 @@ Standalone .asi for GTA SA 1.0 US. Only three features are left:
 3. **SMAA 1x** - 3 passes after the AO, before the HUD. `[Post]` in the ini. F10 toggles it. Log: `dualpass_post.log`.
 
 ## SMAA files (required for SMAA)
-Add three files from https://github.com/iryoku/smaa to `src/` before building: `SMAA.hlsl`, `AreaTex.h`, `SearchTex.h` (the last two are in `Textures/`). Without them the mod still builds, but SMAA does nothing.
+Add two files from https://github.com/iryoku/smaa to `src/` before building: `SMAA.hlsl` and `Textures/SearchTex.h`. The area lookup table is generated at runtime (`src/areatex_gen.h`), so `AreaTex.h` is not needed. Diagonal pattern detection is off (SMAA_DISABLE_DIAG_DETECTION); orthogonal edges, which are most of what you see, are full SMAA 1x. Without those two files the mod still builds, but SMAA does nothing.
 
 ## Build on GitHub
 Upload this folder to a repo (keep `.github/workflows/main.yml`), run the "main" workflow, download the `dualpass` artifact (dualpass.asi + dualpass.ini).

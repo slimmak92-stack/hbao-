@@ -20,9 +20,9 @@
 // Optional SMAA: compiled in only when the official files were added to src\ (the build compiles the
 // SMAA shaders only if they exist, see build.yml). Otherwise SMAA is simply unavailable and nothing is drawn.
 #if defined(__has_include)
-#  if __has_include("AreaTex.h") && __has_include("SearchTex.h") && __has_include("smaa_ps_blend.h")
+#  if __has_include("SearchTex.h") && __has_include("smaa_ps_blend.h")
 #    define DP_SMAA 1
-#    include "AreaTex.h"       // areaTexBytes,   AREATEX_WIDTH/HEIGHT/PITCH
+#    include "areatex_gen.h"   // area lookup table generated at runtime (no AreaTex.h needed)
 #    include "SearchTex.h"     // searchTexBytes, SEARCHTEX_WIDTH/HEIGHT/PITCH
 #    include "smaa_vs_edge.h"
 #    include "smaa_ps_edge.h"
@@ -154,8 +154,10 @@ static bool ensureSmaa(IDirect3DDevice9 *dev)
 		}
 		D3DLOCKED_RECT lr;
 		if(SUCCEEDED(gAreaTex->LockRect(0, &lr, NULL, 0))){
+			static unsigned char area[AREATEX_PITCH * AREATEX_HEIGHT];
+			areagen::generate(area);                 // computed once, ~90 KB, takes a few ms
 			for(int y = 0; y < AREATEX_HEIGHT; y++)
-				memcpy((BYTE*)lr.pBits + y * lr.Pitch, areaTexBytes + y * AREATEX_PITCH, AREATEX_PITCH);
+				memcpy((BYTE*)lr.pBits + y * lr.Pitch, area + y * AREATEX_PITCH, AREATEX_PITCH);
 			gAreaTex->UnlockRect(0);
 		}
 	}
@@ -396,7 +398,7 @@ void Post_Apply(const PostConfig *c)
 #ifndef DP_SMAA
 	if(doSmaa){
 		static bool warned;
-		if(!warned){ warned = true; LOG("SMAA not compiled in (add SMAA.hlsl, AreaTex.h, SearchTex.h to src\\) -> no anti-aliasing"); }
+		if(!warned){ warned = true; LOG("SMAA not compiled in (add SMAA.hlsl and SearchTex.h to src\\) -> no anti-aliasing"); }
 		doSmaa = false;
 	}
 #endif

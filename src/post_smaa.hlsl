@@ -1,5 +1,5 @@
 // post_smaa.hlsl - SMAA 1x (3 passes) wrappers around the official SMAA.hlsl (iryoku/smaa).
-// Compiled ONLY if SMAA.hlsl, AreaTex.h and SearchTex.h are present in src\ (see build.yml).
+// Compiled ONLY if SMAA.hlsl and SearchTex.h are present in src\ (see build.yml). The area table is generated at runtime (areatex_gen.h).
 //
 //   pass 1  VSEdge  / PSEdge  : luma edge detection           scene          -> edges  (RG)
 //   pass 2  VSWeight/ PSWeight: blending weight calculation   edges+area+search -> weights (RGBA)
@@ -7,6 +7,7 @@
 
 #define SMAA_HLSL_3 1
 #define SMAA_PRESET_HIGH 1
+#define SMAA_DISABLE_DIAG_DETECTION 1      // the generated area table has the orthogonal half only (diagonal pattern detection off)
 float4 gMetrics : register(c0);              // (1/w, 1/h, w, h); same value in the VS and PS constant files
 #define SMAA_RT_METRICS gMetrics
 #include "SMAA.hlsl"
