@@ -307,7 +307,8 @@ float4 PSComp(float2 uv : TEXCOORD0) : COLOR
 	float2 pix = uv / gView.zw;
 	float  tri = IGN(pix) + IGN(pix + 5.588238) - 1.0;
 	v = (v > 0.9995) ? 1.0 : saturate(v + tri * (1.0 / 255.0));
-	// optional tint of the occluded areas (1 at v = 1, gTint.rgb at v = 0)
-	float3 col = lerp(float3(v, v, v), lerp(gTint.rgb, float3(1, 1, 1), v), gTint.w);
+	// optional tint of the occluded areas: the darker the AO, the more of the tint colour is mixed in.
+	// A white tint (255,255,255) changes nothing, so it can never cancel the AO.
+	float3 col = v * lerp(float3(1, 1, 1), gTint.rgb, gTint.w * (1.0 - v));
 	return float4(col, 1);
 }
