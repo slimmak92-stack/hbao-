@@ -20,6 +20,5 @@ Don't run this together with skygfx.dll - they patch the same spots.
 ## FPS stabilizer (`minFps`)
 When FPS stays under `minFps`, AO steps down to quality 0 (fast HBAO) and then switches off; it returns when there is headroom. With quality 0 there is nothing cheaper, so it goes straight to off. Default is 50 - set it about 10 below your normal FPS, or 0 to disable.
 
-## Panel fx (`[Fx]`, cm_panel.lua)
-`post_fx.hlsl` holds the shaders ported from the CM Otimizacao MTA resource: colour grade (filtro.fx), horizontal bicubic stretch (esticar.fx) and a sky panorama (skybox.fx, rebuilt as a depth-masked pass). They run after the AO and before SMAA/sharpen, and stay idle until `moonloader\\cm_panel.lua` turns them on through the exports `DP_GetSettings` / `DP_SetSky` (struct in `src/fx.h`). The panel can also drive the AO (on / quality / intensity). Log: `dualpass_fx.log`.
-The old ssao3d*.fx (dr_ssao) are not ported: the HBAO+ pass already is the AO, the panel's "Graphic 3D" controls map onto it.
+## Sky panorama (`[Sky]`)
+Replaces the sky with a 2:1 panorama from `sky\` next to the .asi (ported from the CM Otimizacao skybox). It is a depth-masked post pass (`post_sky.hlsl`, `sky.cpp`) after the AO and before SMAA/sharpen. Needs game antialiasing OFF, INTZ support and a d3dx9_NN.dll (to read the image). Pick the file and tweak it in the Insert menu. Log: `dualpass_sky.log`.
