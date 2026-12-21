@@ -101,6 +101,14 @@ readConfig(HINSTANCE hInst)
 	cfg.fx.bloomIntensity  = readInt("Fx", "bloomIntensity", 100, path) / 100.0f;
 	cfg.fx.bloomStrength   = readInt("Fx", "bloomStrength", 60, path) / 100.0f;
 	cfg.fx.bloomPasses     = readInt("Fx", "bloomPasses", 2, path);
+	cfg.fx.blurMode        = readInt("Fx", "blur", 0, path);
+	cfg.fx.blurRadius      = readInt("Fx", "blurRadius", 20, path) / 10.0f;
+	cfg.fx.blurAmount      = readInt("Fx", "blurAmount", 50, path) / 100.0f;
+	if(cfg.fx.blurMode < 0 || cfg.fx.blurMode > 2) cfg.fx.blurMode = 0;
+	if(cfg.fx.blurRadius < 0.0f)  cfg.fx.blurRadius = 0.0f;
+	if(cfg.fx.blurRadius > 10.0f) cfg.fx.blurRadius = 10.0f;
+	if(cfg.fx.blurAmount < 0.0f) cfg.fx.blurAmount = 0.0f;
+	if(cfg.fx.blurAmount > 1.0f) cfg.fx.blurAmount = 1.0f;
 	if(cfg.fx.contrast < 0.5f) cfg.fx.contrast = 0.5f;
 	if(cfg.fx.contrast > 2.0f) cfg.fx.contrast = 2.0f;
 	if(cfg.fx.brightness < -0.5f) cfg.fx.brightness = -0.5f;
@@ -228,6 +236,9 @@ static void SaveIni()
 	wrInt("Fx", "bloomIntensity", (int)(cfg.fx.bloomIntensity * 100.0f + 0.5f));
 	wrInt("Fx", "bloomStrength", (int)(cfg.fx.bloomStrength * 100.0f + 0.5f));
 	wrInt("Fx", "bloomPasses", cfg.fx.bloomPasses);
+	wrInt("Fx", "blur", cfg.fx.blurMode);
+	wrInt("Fx", "blurRadius", (int)(cfg.fx.blurRadius * 10.0f + 0.5f));
+	wrInt("Fx", "blurAmount", (int)(cfg.fx.blurAmount * 100.0f + 0.5f));
 	wrInt("Sky", "sky", cfg.sky.on);
 	wrInt("Sky", "flipX", cfg.sky.flipX);
 	wrInt("Sky", "start", (int)(cfg.sky.start * 100.0f + 0.5f));
@@ -304,6 +315,9 @@ static void DrawImGuiMenu(IDirect3DDevice9 *dev)
 		ImGui::SliderFloat("Bloom intensity", &cfg.fx.bloomIntensity, 0.0f, 4.0f);
 		ImGui::SliderFloat("Bloom strength", &cfg.fx.bloomStrength, 0.0f, 3.0f);
 		ImGui::SliderInt("Bloom blur passes", &cfg.fx.bloomPasses, 1, 4);
+		ImGui::SliderInt("Blur (0 off, 1 PS2, 2 full)", &cfg.fx.blurMode, 0, 2);
+		ImGui::SliderFloat("Blur radius", &cfg.fx.blurRadius, 0.0f, 10.0f);
+		ImGui::SliderFloat("Blur amount", &cfg.fx.blurAmount, 0.0f, 1.0f);
 		ImGui::Separator();
 		ImGui::Checkbox("SMAA Ultra", (bool*)&cfg.postCfg.smaa);
 		ImGui::Checkbox("Sharpen (CAS)", (bool*)&cfg.postCfg.sharpen);
@@ -353,7 +367,7 @@ myColourFilter(unsigned c1, unsigned c2)
 			Sky_Apply(&cfg.sky, &sc);
 		}
 	}
-	if(cfg.fx.contrastOn || cfg.fx.bloomOn)
+	if(cfg.fx.contrastOn || cfg.fx.bloomOn || cfg.fx.blurMode)
 		Fx_Apply(&cfg.fx);
 	if(cfg.postCfg.smaa || cfg.postCfg.sharpen)
 		Post_Apply(&cfg.postCfg);

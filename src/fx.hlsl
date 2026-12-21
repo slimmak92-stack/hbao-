@@ -50,3 +50,18 @@ float4 PSAdd(float2 uv : TEXCOORD0) : COLOR
 {
 	return float4(tex2D(sTex, uv).rgb * gC.x, 1);
 }
+
+// 10 samples along one direction (SkyGfx blurPS). gP.xy = total span in uv. gC.x = how much replaces the frame.
+float4 PSSoft(float2 uv : TEXCOORD0) : COLOR
+{
+	float3 c = 0;
+	for(int i = 0; i < 10; i++)
+		c += tex2D(sTex, uv + gP.xy * (i / 9.0 - 0.5)).rgb;
+	return float4(c / 10.0, gC.x);
+}
+
+// PS2 colour filter blur: a shifted copy blended on top. gP.xy = shift in uv, gC.x = opacity.
+float4 PSGhost(float2 uv : TEXCOORD0) : COLOR
+{
+	return float4(tex2D(sTex, uv + gP.xy).rgb, gC.x);
+}

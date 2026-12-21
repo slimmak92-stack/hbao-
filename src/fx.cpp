@@ -14,6 +14,8 @@
 #include "fx_ps_bright.h"   // g_psFxBright
 #include "fx_ps_blur.h"     // g_psFxBlur
 #include "fx_ps_add.h"      // g_psFxAdd
+#include "fx_ps_soft.h"     // g_psFxSoft
+#include "fx_ps_ghost.h"    // g_psFxGhost
 
 static void LOG(const char *fmt, ...)
 {
@@ -47,6 +49,7 @@ static IDirect3DStateBlock9 *gSB;
 static IDirect3DVertexDeclaration9 *gDecl;
 static IDirect3DVertexShader9 *gVS;
 static IDirect3DPixelShader9 *gPSContrast, *gPSBright, *gPSBlur, *gPSAdd;
+static IDirect3DPixelShader9 *gPSSoft, *gPSGhost;
 
 static void dropDefaultPool(void)
 {
@@ -60,7 +63,7 @@ static void dropAll(void)
 {
 	dropDefaultPool();
 	REL(gDecl); REL(gVS);
-	REL(gPSContrast); REL(gPSBright); REL(gPSBlur); REL(gPSAdd);
+	REL(gPSContrast); REL(gPSBright); REL(gPSBlur); REL(gPSAdd); REL(gPSSoft); REL(gPSGhost);
 }
 
 // chains behind the AO / post Reset hooks
@@ -96,7 +99,9 @@ static bool ensureShaders(IDirect3DDevice9 *dev)
 	if(!gPSBright)   dev->CreatePixelShader((const DWORD*)g_psFxBright, &gPSBright);
 	if(!gPSBlur)     dev->CreatePixelShader((const DWORD*)g_psFxBlur, &gPSBlur);
 	if(!gPSAdd)      dev->CreatePixelShader((const DWORD*)g_psFxAdd, &gPSAdd);
-	if(!gDecl || !gVS || !gPSContrast || !gPSBright || !gPSBlur || !gPSAdd){
+	if(!gPSSoft)     dev->CreatePixelShader((const DWORD*)g_psFxSoft, &gPSSoft);
+	if(!gPSGhost)    dev->CreatePixelShader((const DWORD*)g_psFxGhost, &gPSGhost);
+	if(!gDecl || !gVS || !gPSContrast || !gPSBright || !gPSBlur || !gPSAdd || !gPSSoft || !gPSGhost){
 		gFailed = true; LOG("fx: shader creation failed"); return false;
 	}
 	return true;
@@ -234,6 +239,37 @@ static void runBloom(IDirect3DDevice9 *dev, IDirect3DSurface9 *rt, const FxConfi
 	drawQuad(dev, gW, gH);
 }
 
+static void blurPass(IDirect3DDevice9 *dev, IDirect3DSurface9 *rt, IDirect3DPixelShader9 *ps, float dx, float dy, float amount)
+{
+	dev->SetTexture(0, NULL);
+	dev->StretchRect(rt, NULL, gSceneSurf, NULL, D3DTEXF_NONE);
+	float pc[4] = { dx, dy, 0, 0 };
+	float cc[4] = { amount, 0, 0, 0 };
+	dev->SetPixelShaderConstantF(0, pc, 1);
+	dev->SetPixelShaderConstantF(1, cc, 1);
+	setSampler(dev, D3DTEXF_LINEAR);
+	dev->SetTexture(0, gScene);
+	dev->SetVertexShader(gVS);
+	dev->SetPixelShader(ps);
+	dev->SetRenderState(D3DRS_ALPHABLENDENABLE, TRUE);
+	dev->SetRenderState(D3DRS_SRCBLEND, D3DBLEND_SRCALPHA);
+	dev->SetRenderState(D3DRS_DESTBLEND, D3DBLEND_INVSRCALPHA);
+	dev->SetRenderState(D3DRS_BLENDOP, D3DBLENDOP_ADD);
+	drawQuad(dev, gW, gH);
+	dev->SetRenderState(D3DRS_ALPHABLENDENABLE, FALSE);
+}
+
+static void runBlur(IDirect3DDevice9 *dev, IDirect3DSurface9 *rt, const FxConfig *c)
+{
+	float px = c->blurRadius * (float)gW / 640.0f;	// same look at every resolution
+	if(c->blurMode == 1)
+		blurPass(dev, rt, gPSGhost, px / (float)gW, px / (float)gH, c->blurAmount);
+	else{
+		blurPass(dev, rt, gPSSoft, 0.0f, px / (float)gH, c->blurAmount);
+		blurPass(dev, rt, gPSSoft, px / (float)gW, 0.0f, c->blurAmount);
+	}
+}
+
 void Fx_Apply(const FxConfig *c)
 {
 	IDirect3DDevice9 *dev = gDev;
@@ -241,7 +277,8 @@ void Fx_Apply(const FxConfig *c)
 	bool doBloom = c->bloomOn != 0;
 	static bool bloomBad;
 	if(bloomBad) doBloom = false;
-	if(!dev || gFailed || (!doContrast && !doBloom)) return;
+	bool doBlur = c->blurMode > 0 && c->blurAmount > 0.0f && c->blurRadius > 0.0f;
+	if(!dev || gFailed || (!doContrast && !doBloom && !doBlur)) return;
 
 	if(dev != gLastDev){
 		dropAll();
@@ -279,6 +316,8 @@ void Fx_Apply(const FxConfig *c)
 		if(!logged){ logged = true; LOG("using bloom"); }
 		runBloom(dev, rt, c);
 	}
+	if(doBlur)
+		runBlur(dev, rt, c);
 
 	dev->SetTexture(0, NULL);
 	gSB->Apply();

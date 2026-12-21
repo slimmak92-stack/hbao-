@@ -11,6 +11,9 @@ struct FxConfig {
 	float bloomIntensity; // bright-pass gain
 	float bloomStrength;  // how much bloom is added back
 	int bloomPasses;    // blur iterations 1..4
+	int blurMode;       // 0 = off, 1 = PS2 soft blur (shifted copy), 2 = full screen blur
+	float blurRadius;   // size in pixels of a 640 wide screen, scales with resolution
+	float blurAmount;   // 0..1, how strongly the blur replaces the sharp frame
 };
 
 void Fx_Apply(const FxConfig *cfg);
