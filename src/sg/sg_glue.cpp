@@ -103,10 +103,38 @@ fixSAMP(void)
 	d3d9device->SetRenderState(D3DRS_FOGVERTEXMODE, vertex);
 }
 
+// Our vertex shaders write no fog factor, so use per-pixel (table) fog set from the game's own fog values.
+// Only when the game has fog on; the sphere-map pass turns it off and computes its own.
+static bool fogFix = true;
+static void
+applyFog(void)
+{
+	static D3DCAPS9 *Caps=(D3DCAPS9*)0xC9BF00;
+	if(!fogFix || !(Caps->RasterCaps & D3DPRASTERCAPS_FOGTABLE))
+		return;
+	int on = 0, color = 0;
+	RwRenderStateGet(rwRENDERSTATEFOGENABLE, &on);
+	if(!on || Scene.camera == NULL)
+		return;
+	RwRenderStateGet(rwRENDERSTATEFOGCOLOR, &color);
+	float start = RwCameraGetFogDistance(Scene.camera);
+	float end = RwCameraGetFarClipPlane(Scene.camera);
+	if(end <= start)
+		return;
+	_rwD3D9RenderStateFlushCache();		// so RW does not overwrite what we set below
+	d3d9device->SetRenderState(D3DRS_FOGENABLE, TRUE);
+	d3d9device->SetRenderState(D3DRS_FOGCOLOR, (DWORD)color);
+	d3d9device->SetRenderState(D3DRS_FOGVERTEXMODE, D3DFOG_NONE);
+	d3d9device->SetRenderState(D3DRS_FOGTABLEMODE, D3DFOG_LINEAR);
+	d3d9device->SetRenderState(D3DRS_FOGSTART, *(DWORD*)&start);
+	d3d9device->SetRenderState(D3DRS_FOGEND, *(DWORD*)&end);
+}
+
 void
 D3D9Render(RxD3D9ResEntryHeader *resEntryHeader, RxD3D9InstanceData *instanceData)
 {
 	fixSAMP();
+	applyFog();
 	if(resEntryHeader->indexBuffer)
 		RwD3D9DrawIndexedPrimitive(resEntryHeader->primType, instanceData->baseIndex, 0, instanceData->numVertices, instanceData->startIndex, instanceData->numPrimitives);
 	else
@@ -250,6 +278,7 @@ SG_Init(HMODULE module)
 	if(!iCanHasbuildingPipe && (c->vehiclePipe == CAR_MOBILE || c->vehiclePipe == CAR_ENV))
 		c->vehiclePipe = -1;	// sphere maps need the building pipe
 
+	fogFix = iniInt(ini, "fogFix", 1) != 0;
 	c->stochastic = iniInt(ini, "stochastic", 1) != 0;
 	c->detailMaps = iniInt(ini, "detailMaps", 0) != 0;
 	GetPrivateProfileStringA("World", "stochasticTextures", "*grass*,*sand*,*dirt*,*rock*,*ground*,des_*", sgStochasticList, sizeof(sgStochasticList), ini);
