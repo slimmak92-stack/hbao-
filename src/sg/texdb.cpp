@@ -147,6 +147,45 @@ readTxt(void)
 
 char sgStochasticList[2048];	// comma separated texture names from hbao.ini [World] stochasticTextures
 
+#define MAXPATTERNS 64
+static std::string patterns[MAXPATTERNS];	// entries with '*', e.g. *grass*  des_*
+static int numPatterns;
+
+// pattern may start and/or end with '*'; name and pattern are lower case
+static bool
+matchPattern(const std::string &name, const std::string &pat)
+{
+	bool head = pat[0] == '*', tail = pat[pat.size()-1] == '*';
+	std::string core = pat.substr(head, pat.size() - head - tail);
+	size_t n = name.size(), m = core.size();
+	if(m == 0 || m > n) return false;
+	if(head && tail) return name.find(core) != std::string::npos;
+	if(head) return name.compare(n - m, m, core) == 0;
+	if(tail) return name.compare(0, m, core) == 0;
+	return name == core;
+}
+
+// texture without a texdb entry: make one if a pattern matches, and log the name
+static TexInfo*
+matchStochasticPattern(const char *name)
+{
+	std::string s = name;
+	strtolower(s);
+	for(int i = 0; i < numPatterns; i++)
+		if(matchPattern(s, patterns[i])){
+			TexInfo *info = new TexInfo;
+			memset(info, 0, sizeof(TexInfo));
+			info->name = strdup(s.c_str());
+			info->stochastic = true;
+			info->dualPass = 1;
+			texdb[s] = info;
+			FILE *f = fopen("hbao_textures.log", "a");
+			if(f){ fprintf(f, "%s   (matched %s)\n", s.c_str(), patterns[i].c_str()); fclose(f); }
+			return info;
+		}
+	return nil;
+}
+
 static bool stochasticAll;	// "*" in the list: every texture without its own texdb entry
 
 static void
@@ -164,6 +203,11 @@ addStochasticList(void)
 		strtolower(s);
 		if(s == "*"){
 			stochasticAll = true;
+			continue;
+		}
+		if(s.find('*') != std::string::npos){
+			if(numPatterns < MAXPATTERNS)
+				patterns[numPatterns++] = s;
 			continue;
 		}
 		auto it = texdb.find(s);
@@ -257,6 +301,8 @@ TexDbFindCB(char *name)
 	tex = TxdStoreFindCB(name);
 	if(tex){
 		TexInfo *info = FindTexInfo(name);
+		if(!info)
+			info = matchStochasticPattern(name);
 		if(info){
 			bool sourceStochastic = info->stochastic;
 			if(info->affiliateTex)
