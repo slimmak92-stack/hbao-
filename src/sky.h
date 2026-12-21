@@ -1,7 +1,7 @@
 #pragma once
 // Sky panorama pass (from the CM Otimizacao skybox.fx). Call Sky_Apply once per frame, after the AO and before Post_Apply.
 // Needs the INTZ depth texture (SSAO_EnsureDepth installs it, the AO itself may be off), game antialiasing OFF, and a
-// d3dx9_NN.dll on the machine (only to decode the image file). Log: dualpass_sky.log.
+// d3dx9_NN.dll on the machine (only to decode the image file). Log: hbao_sky.log.
 #include <windows.h>
 
 struct SkyConfig {

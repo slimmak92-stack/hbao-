@@ -1,0 +1,52 @@
+// fx.hlsl - contrast (from SkyGfx contrastPS) and bloom (from SkyGfx radiosity bright pass + blur).
+//   VSMain     : fullscreen quad
+//   PSContrast : scene copy -> backbuffer, rgb*mult + add
+//   PSBright   : scene copy -> quarter-res target, keeps only bright pixels
+//   PSBlur     : 9-tap gaussian, direction in gP.xy (1/w,0 or 0,1/h)
+//   PSAdd      : blurred bloom, drawn additively over the backbuffer
+
+sampler2D sTex : register(s0);
+float4 gP  : register(c0);   // PSBlur: xy = texel step.  PSBright: x = threshold, y = intensity.
+float4 gC  : register(c1);   // PSContrast: x = mult, y = add.  PSAdd: x = strength
+float4 gRT : register(c8);   // VS only: 1/width, 1/height (D3D9 half-pixel offset)
+
+struct VSOut { float4 pos : POSITION; float2 uv : TEXCOORD0; };
+
+VSOut VSMain(float2 p : POSITION)
+{
+	VSOut o;
+	o.pos = float4(p.x - gRT.x, p.y + gRT.y, 0, 1);
+	o.uv  = p * float2(0.5, -0.5) + 0.5;
+	return o;
+}
+
+float4 PSContrast(float2 uv : TEXCOORD0) : COLOR
+{
+	float3 c = tex2D(sTex, uv).rgb;
+	return float4(saturate(c * gC.x + gC.y), 1);
+}
+
+float4 PSBright(float2 uv : TEXCOORD0) : COLOR
+{
+	float3 c = tex2D(sTex, uv).rgb;
+	float l = max(c.r, max(c.g, c.b));
+	float k = saturate((l - gP.x) / max(1.0 - gP.x, 1e-3));
+	return float4(c * k * gP.y, 1);
+}
+
+float4 PSBlur(float2 uv : TEXCOORD0) : COLOR
+{
+	static const float w[5] = { 0.227027, 0.1945946, 0.1216216, 0.054054, 0.016216 };
+	float3 c = tex2D(sTex, uv).rgb * w[0];
+	for(int i = 1; i < 5; i++){
+		float2 o = gP.xy * i;
+		c += tex2D(sTex, uv + o).rgb * w[i];
+		c += tex2D(sTex, uv - o).rgb * w[i];
+	}
+	return float4(c, 1);
+}
+
+float4 PSAdd(float2 uv : TEXCOORD0) : COLOR
+{
+	return float4(tex2D(sTex, uv).rgb * gC.x, 1);
+}

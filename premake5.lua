@@ -1,4 +1,4 @@
-workspace "dualpass"
+workspace "hbao"
 	configurations { "Release", "Debug" }
 	location "build"
 	platforms { "x32" }
@@ -7,7 +7,7 @@ workspace "dualpass"
 	files { "src/*.*" }
 	removefiles { "src/*.hlsl" }
 
-project "dualpass"
+project "hbao"
 	kind "SharedLib"
 	language "C++"
 	targetdir "bin/%{cfg.buildcfg}"
@@ -27,6 +27,11 @@ project "dualpass"
 		'fxc /nologo /O3 /T ps_3_0 /E PSSky /Vn g_psSky /Fh ..\\src\\sky_ps.h ..\\src\\post_sky.hlsl',
 		'fxc /nologo /O3 /T ps_3_0 /E PSBlur /Vn g_psBlur /Fh ..\\src\\ssao_ps_blur.h ..\\src\\ssao.hlsl',
 		'fxc /nologo /O3 /T ps_3_0 /E PSComp /Vn g_psComp /Fh ..\\src\\ssao_ps_comp.h ..\\src\\ssao.hlsl',
+		'fxc /nologo /O3 /T vs_3_0 /E VSMain /Vn g_vsFx /Fh ..\\src\\fx_vs.h ..\\src\\fx.hlsl',
+		'fxc /nologo /O3 /T ps_3_0 /E PSContrast /Vn g_psFxContrast /Fh ..\\src\\fx_ps_contrast.h ..\\src\\fx.hlsl',
+		'fxc /nologo /O3 /T ps_3_0 /E PSBright /Vn g_psFxBright /Fh ..\\src\\fx_ps_bright.h ..\\src\\fx.hlsl',
+		'fxc /nologo /O3 /T ps_3_0 /E PSBlur /Vn g_psFxBlur /Fh ..\\src\\fx_ps_blur.h ..\\src\\fx.hlsl',
+		'fxc /nologo /O3 /T ps_3_0 /E PSAdd /Vn g_psFxAdd /Fh ..\\src\\fx_ps_add.h ..\\src\\fx.hlsl',
 	}
 
 	filter "configurations:Release"

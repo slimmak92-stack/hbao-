@@ -1,29 +1,6 @@
-// main.cpp - DualPass + HBAO+ AO + SMAA, GTA SA 1.0 US. Hot-path optimised build.
-// Based on SkyGfx 4.2b by aap. ASI, raw game addresses (no plugin-sdk globals needed for the hot path).
-//
-// OPTIMISATION NOTES (what changed vs. the straightforward version, and why)
-//  [MEM]  Zero heap use at runtime: config is one static POD, no new/malloc/std::string anywhere in
-//         the render hooks. All per-frame state is static or on the stack.
-//  [CALL] RwRenderStateSet/Get used to re-read RwGlobals (0xC97B24) and the device vtable on EVERY call
-//         (~10 calls per dual-pass atomic, hundreds of atomics per frame). The two function pointers are
-//         now resolved ONCE on the first rendered frame and called directly -> removes 2 dependent loads
-//         per state change.
-//  [BRANCH] Per-category flags are folded into one bitmask (cfg.mask) after load, and the pipeline
-//         pointers are compared in the order of frequency. Disabled categories cost one AND + branch.
-//  [STATE] The zwrite Get() is only issued for pipelines that need it (default / car / building);
-//         skin pipe (peds) and grass skip it. The alpha-test state is saved/restored around the two
-//         passes only (2 Get + 4 Set), nothing else is touched.
-//  [INLINE] Every helper in the render path is __forceinline; the two callbacks are the only call
-//         boundaries the game sees.
-//  [ONCE]  The colour-filter hook is installed once on the first frame (after all other ASIs loaded),
-//         with a single predictable-not-taken branch afterwards. Config is read once in DllMain.
-//  [THROTTLE] Hotkey polling (GetAsyncKeyState is a syscall-ish call) runs every 8th frame instead of
-//         every frame; no per-frame work happens when AO/SMAA are disabled in the ini.
-//  [NOTE] CPed/CVehicle loops, distance checks and squared-distance math are not applicable here:
-//         this plugin only hooks render callbacks and never iterates entities, so there is nothing
-//         to cull or throttle spatially. The 'skip when paused' rule is deliberately NOT applied to
-//         AO/SMAA: skipping them in the pause menu would make the frame flicker between processed and
-//         unprocessed images.
+// main.cpp - HBAO+ AO + sky panorama + SMAA/CAS, GTA SA 1.0 US.
+// ASI, raw game addresses. Dual pass was removed: no render callback is hooked any more.
+// Everything runs from one hook on the game's colour filter (AO -> sky -> contrast -> bloom -> SMAA/sharpen -> ImGui menu).
 
 #define _CRT_SECURE_NO_WARNINGS
 #include <windows.h>
@@ -41,45 +18,16 @@
 #include "ssao.h"
 #include "post.h"
 #include "sky.h"
+#include "fx.h"
 
-#define DP_INLINE __forceinline
-#define DP_LIKELY(x)   (x)
 #define DP_UNLIKELY(x) (x)
 
-// alpha test render states / functions (RW 3.6 numbering)
-#define rwRENDERSTATEALPHATESTFUNCTION     ((RwRenderState)29)
-#define rwRENDERSTATEALPHATESTFUNCTIONREF  ((RwRenderState)30)
-#define rwALPHATESTFUNCTIONLESS            2
-#define rwALPHATESTFUNCTIONGREATEREQUAL    7
-
-// [CALL] device state functions, resolved once (RwGlobals* at 0xC97B24; fpRenderStateSet = +0x20, Get = +0x24)
-typedef RwBool (*DPStateFn)(int state, void *value);
-static DPStateFn gSetState, gGetState;
-static bool gInitDone;
-#define SETRS(s, v) gSetState((int)(s), (void*)(uintptr_t)(v))
-#define GETRS(s, p) gGetState((int)(s), (void*)(p))
-
-// ---------- game addresses (SA 1.0 US) ----------
-static int &defaultPipeIdx = *(int*)0xC9BC60;
-static RxPipeline *&skinPipe   = *(RxPipeline**)0xC978C4;
-static RxPipeline *&carPipe    = *(RxPipeline**)0xC02D24;   // CCustomCarEnvMapPipeline::ObjPipeline
-static RxPipeline *&bldgPipe   = *(RxPipeline**)0xC02C68;   // CCustomBuildingPipeline::ObjPipeline
-static RxPipeline *&bldgDNPipe = *(RxPipeline**)0xC02C1C;   // CCustomBuildingDNPipeline::ObjPipeline
-static RpAtomic *(*plantTab0)[4] = (RpAtomic *(*)[4])0xC039F0;
-static RpAtomic *(*plantTab1)[4] = (RpAtomic *(*)[4])0xC03A00;
-
-WRAPPER RxPipeline *RxPipelineExecute(RxPipeline *pipeline, void *data, RwBool heapReset) { EAXJMP(0x805710); }
-
 // ---------- config: one static POD, read once ----------
-enum { M_DEF = 1, M_VEH = 2, M_PED = 4, M_GRASS = 8, M_BLDG = 16 };
-static unsigned gMaskFull;                           // per-category mask from the ini (kept for the menu toggle)
 static struct {
-	int global, def, vehicle, ped, grass, building;
-	int zwriteThreshold;
-	unsigned mask;                               // [BRANCH] folded category flags
 	int ssao; SSAOConfig ssaoCfg;
 	PostConfig postCfg;
 	SkyConfig sky;
+	FxConfig fx;
 } cfg;
 
 static int
@@ -99,14 +47,6 @@ readConfig(HINSTANCE hInst)
 	char *dot = strrchr(path, '.');
 	if(dot) strcpy(dot, ".ini"); else strcat(path, ".ini");
 
-	// -1 = "not set, use global"
-	cfg.global  = readInt("DualPass", "dualPass", 1, path);
-	cfg.def     = readInt("DualPass", "dualPassDefault", -1, path);
-	cfg.vehicle = readInt("DualPass", "dualPassVehicle", -1, path);
-	cfg.ped     = readInt("DualPass", "dualPassPed", -1, path);
-	cfg.grass   = readInt("DualPass", "dualPassGrass", -1, path);
-	cfg.building = readInt("DualPass", "dualPassBuilding", -1, path);
-	cfg.zwriteThreshold = readInt("DualPass", "zwriteThreshold", 128, path);
 	cfg.ssao          = readInt("AO", "ssao", 0, path);
 	cfg.ssaoCfg.quality     = readInt("AO", "quality", 1, path);
 	if(cfg.ssaoCfg.quality < 0) cfg.ssaoCfg.quality = 0;
@@ -152,6 +92,26 @@ readConfig(HINSTANCE hInst)
 	if(cfg.postCfg.sharpness > 1.0f) cfg.postCfg.sharpness = 1.0f;
 	cfg.postCfg.toggleKey   = readInt("Post", "toggleKey", 121, path);                 // 121 = F10
 	cfg.ssaoCfg.interval    = readInt("AO", "updateInterval", 1, path);
+	cfg.fx.contrastOn      = readInt("Fx", "contrast", 0, path);
+	cfg.fx.contrast        = readInt("Fx", "contrastAmount", 100, path) / 100.0f;
+	cfg.fx.brightness      = readInt("Fx", "brightness", 0, path) / 100.0f;
+	cfg.fx.bloomOn         = readInt("Fx", "bloom", 0, path);
+	cfg.fx.bloomThreshold  = readInt("Fx", "bloomThreshold", 60, path) / 100.0f;
+	cfg.fx.bloomIntensity  = readInt("Fx", "bloomIntensity", 100, path) / 100.0f;
+	cfg.fx.bloomStrength   = readInt("Fx", "bloomStrength", 60, path) / 100.0f;
+	cfg.fx.bloomPasses     = readInt("Fx", "bloomPasses", 2, path);
+	if(cfg.fx.contrast < 0.5f) cfg.fx.contrast = 0.5f;
+	if(cfg.fx.contrast > 2.0f) cfg.fx.contrast = 2.0f;
+	if(cfg.fx.brightness < -0.5f) cfg.fx.brightness = -0.5f;
+	if(cfg.fx.brightness > 0.5f)  cfg.fx.brightness = 0.5f;
+	if(cfg.fx.bloomThreshold < 0.0f)  cfg.fx.bloomThreshold = 0.0f;
+	if(cfg.fx.bloomThreshold > 0.95f) cfg.fx.bloomThreshold = 0.95f;
+	if(cfg.fx.bloomIntensity < 0.0f) cfg.fx.bloomIntensity = 0.0f;
+	if(cfg.fx.bloomIntensity > 4.0f) cfg.fx.bloomIntensity = 4.0f;
+	if(cfg.fx.bloomStrength < 0.0f) cfg.fx.bloomStrength = 0.0f;
+	if(cfg.fx.bloomStrength > 3.0f) cfg.fx.bloomStrength = 3.0f;
+	if(cfg.fx.bloomPasses < 1) cfg.fx.bloomPasses = 1;
+	if(cfg.fx.bloomPasses > 4) cfg.fx.bloomPasses = 4;
 	cfg.sky.on     = readInt("Sky", "sky", 0, path);
 	cfg.sky.flipX  = readInt("Sky", "flipX", 0, path);
 	cfg.sky.start  = readInt("Sky", "start", 97, path) / 100.0f;
@@ -166,132 +126,22 @@ readConfig(HINSTANCE hInst)
 	Sky_Init(hInst, cfg.sky.file);
 	if(cfg.ssaoCfg.interval < 0) cfg.ssaoCfg.interval = 0;
 	if(cfg.ssaoCfg.interval > 4) cfg.ssaoCfg.interval = 4;
-	if(cfg.def < 0)     cfg.def = cfg.global;
-	if(cfg.vehicle < 0) cfg.vehicle = cfg.global;
-	if(cfg.ped < 0)     cfg.ped = cfg.global;
-	if(cfg.grass < 0)   cfg.grass = cfg.global;
-	if(cfg.building < 0) cfg.building = cfg.global;
-	if(cfg.zwriteThreshold < 0) cfg.zwriteThreshold = 0;
-	if(cfg.zwriteThreshold > 255) cfg.zwriteThreshold = 255;
 }
 
-
-// ---------- dual pass core ----------
-// Pass 1: alpha >= threshold, z-write ON.  Pass 2: alpha < threshold, z-write OFF (no depth holes).
-static DP_INLINE RxPipeline*
-executeDual(RxPipeline *pipe, RpAtomic *atomic, int zwrite)
-{
-	int alphatest, alpharef;
-	GETRS(rwRENDERSTATEALPHATESTFUNCTION, &alphatest);
-	GETRS(rwRENDERSTATEALPHATESTFUNCTIONREF, &alpharef);
-	SETRS(rwRENDERSTATEALPHATESTFUNCTIONREF, cfg.zwriteThreshold);
-	SETRS(rwRENDERSTATEALPHATESTFUNCTION, rwALPHATESTFUNCTIONGREATEREQUAL);
-	RxPipeline *p1 = RxPipelineExecute(pipe, atomic, 1);
-	if(p1 == NULL){                                   // pass 1 failed: restore states and report failure, no 2nd pass
-		SETRS(rwRENDERSTATEALPHATESTFUNCTION, alphatest);
-		SETRS(rwRENDERSTATEALPHATESTFUNCTIONREF, alpharef);
-		return NULL;
-	}
-	SETRS(rwRENDERSTATEZWRITEENABLE, FALSE);
-	SETRS(rwRENDERSTATEALPHATESTFUNCTION, rwALPHATESTFUNCTIONLESS);
-	pipe = RxPipelineExecute(pipe, atomic, 1);
-	SETRS(rwRENDERSTATEZWRITEENABLE, zwrite);         // put back what the caller had, not a blind TRUE
-	SETRS(rwRENDERSTATEALPHATESTFUNCTION, alphatest);
-	SETRS(rwRENDERSTATEALPHATESTFUNCTIONREF, alpharef);
-	return pipe;
-}
-
-static DP_INLINE int
-zwriteOn(void)
-{
-	int z = 0;
-	GETRS(rwRENDERSTATEZWRITEENABLE, &z);
-	return z;
-}
 
 typedef void (__cdecl *DPColourFilterFn)(unsigned c1, unsigned c2);
 static DPColourFilterFn oColourFilter = (DPColourFilterFn)0x703650;
 static void __cdecl myColourFilter(unsigned c1, unsigned c2);
 
-// first rendered frame = every other ASI is loaded; hook the filter now so we chain behind them
+// hook the game's colour filter call (chains behind whatever is already there)
 static void
-firstFrameInit(void)
+installColourFilterHook(void)
 {
-	DWORD g = *(DWORD*)0xC97B24;
-	if(g == 0) return;                               // RenderWare not up yet: try again next call
-	gSetState = (DPStateFn)*(DWORD*)(g + 0x20);
-	gGetState = (DPStateFn)*(DWORD*)(g + 0x24);
-	if(gSetState == NULL || gGetState == NULL){ gSetState = gGetState = NULL; return; }
-	gInitDone = true;
-	{                                                  // always: the Insert menu and every post effect live in this hook
-		uint32_t prev = PTRFROMCALL(0x704D1E);
-		if(prev != (uint32_t)myColourFilter){
-			oColourFilter = (DPColourFilterFn)prev;
-			InjectHook(0x704D1E, myColourFilter);
-		}
+	uint32_t prev = PTRFROMCALL(0x704D1E);
+	if(prev != (uint32_t)myColourFilter){
+		oColourFilter = (DPColourFilterFn)prev;
+		InjectHook(0x704D1E, myColourFilter);
 	}
-}
-
-// Replaces the game's AtomicDefaultRenderCallBack (default objects, peds, vehicles, map objects)
-static RpAtomic*
-myDefaultCallback(RpAtomic *atomic)
-{
-	if(DP_UNLIKELY(!gInitDone)) firstFrameInit();
-	if(DP_UNLIKELY(atomic == NULL)) return NULL;      // invalid pointer: bail before touching it
-	if(DP_UNLIKELY(!gInitDone)) return RxPipelineExecute(atomic->pipeline ? atomic->pipeline : *(RxPipeline**)(*(DWORD*)0xC97B24 + 0x3C + defaultPipeIdx), atomic, 1) ? atomic : NULL;
-
-	RxPipeline *pipe = atomic->pipeline;
-	const unsigned mask = cfg.mask;
-	int dodual = 0;
-	int zw = 1;                                       // z-write state to restore after the dual pass
-
-	if(pipe == NULL){
-		pipe = *(RxPipeline**)(*(DWORD*)0xC97B24 + 0x3C + defaultPipeIdx);
-		dodual = (mask & M_DEF) && zwriteOn();
-	}else if(pipe == skinPipe){
-		if(mask & M_PED){ zw = zwriteOn(); dodual = zw; }   // peds: only split when z-write is really on
-	}else if(pipe == carPipe){
-		dodual = (mask & M_VEH) && zwriteOn();
-	}else if(pipe == bldgPipe || pipe == bldgDNPipe){
-		dodual = (mask & M_BLDG) && zwriteOn();
-	}
-
-	pipe = dodual ? executeDual(pipe, atomic, zw) : RxPipelineExecute(pipe, atomic, 1);
-	return pipe ? atomic : NULL;
-}
-
-// grass (plant atomics): always rendered dual-pass when enabled, z-write forced on
-static RpAtomic*
-grassRenderCallback(RpAtomic *atomic)
-{
-	if(DP_UNLIKELY(atomic == NULL)) return NULL;
-	if(DP_UNLIKELY(!gInitDone)) firstFrameInit();
-	RxPipeline *pipe = atomic->pipeline;
-	if(pipe == NULL)
-		pipe = *(RxPipeline**)(*(DWORD*)0xC97B24 + 0x3C + defaultPipeIdx);
-	if(DP_UNLIKELY(pipe == NULL)) return NULL;
-
-	if((cfg.mask & M_GRASS) && gInitDone){
-		SETRS(rwRENDERSTATEZWRITEENABLE, TRUE);
-		pipe = executeDual(pipe, atomic, TRUE);
-	}else
-		pipe = RxPipelineExecute(pipe, atomic, 1);
-	return pipe ? atomic : NULL;
-}
-
-static char (*oPlantInit)(void) = (char (*)(void))0x5DD910;
-
-static char
-CPlantMgr_Initialise_hook(void)
-{
-	char ret = oPlantInit();                         // whatever was there before us (other grass mods chain here too)
-	RpAtomic **t0 = (RpAtomic**)plantTab0;
-	RpAtomic **t1 = (RpAtomic**)plantTab1;
-	for(int i = 0; i < 4; i++){
-		if(t0[i]) t0[i]->renderCallBack = grassRenderCallback;
-		if(t1[i]) t1[i]->renderCallBack = grassRenderCallback;
-	}
-	return ret;
 }
 
 // once per frame, after the game's colour filter: AO, then SMAA, both before the HUD
@@ -339,13 +189,11 @@ static void SaveIni()
 	char path[MAX_PATH];
 	GetModuleFileNameA(NULL, path, MAX_PATH);
 	char *slash = strrchr(path, '\\');
-	if(slash) strcpy(slash + 1, "dualpass.ini");
+	if(slash) strcpy(slash + 1, "hbao.ini");
 	auto wrInt = [&](const char *sec, const char *key, int v){
 		char b[32]; sprintf(b, "%d", v);
 		WritePrivateProfileStringA(sec, key, b, path);
 	};
-	wrInt("DualPass", "dualPass", cfg.global);
-	wrInt("DualPass", "zwriteThreshold", cfg.zwriteThreshold);
 	wrInt("AO", "ssao", cfg.ssao);
 	wrInt("AO", "quality", cfg.ssaoCfg.quality);
 	wrInt("AO", "radius", (int)(cfg.ssaoCfg.radius * 10.0f + 0.5f));
@@ -367,6 +215,14 @@ static void SaveIni()
 	wrInt("AO", "tintB", (int)(cfg.ssaoCfg.tint[2] * 255.0f + 0.5f));
 	wrInt("AO", "tintStrength", (int)(cfg.ssaoCfg.tintStrength * 100.0f + 0.5f));
 	wrInt("AO", "depthTolerance", (int)(cfg.ssaoCfg.compDepth * 10000.0f + 0.5f));
+	wrInt("Fx", "contrast", cfg.fx.contrastOn);
+	wrInt("Fx", "contrastAmount", (int)(cfg.fx.contrast * 100.0f + 0.5f));
+	wrInt("Fx", "brightness", (int)(cfg.fx.brightness * 100.0f + (cfg.fx.brightness < 0 ? -0.5f : 0.5f)));
+	wrInt("Fx", "bloom", cfg.fx.bloomOn);
+	wrInt("Fx", "bloomThreshold", (int)(cfg.fx.bloomThreshold * 100.0f + 0.5f));
+	wrInt("Fx", "bloomIntensity", (int)(cfg.fx.bloomIntensity * 100.0f + 0.5f));
+	wrInt("Fx", "bloomStrength", (int)(cfg.fx.bloomStrength * 100.0f + 0.5f));
+	wrInt("Fx", "bloomPasses", cfg.fx.bloomPasses);
 	wrInt("Sky", "sky", cfg.sky.on);
 	wrInt("Sky", "flipX", cfg.sky.flipX);
 	wrInt("Sky", "start", (int)(cfg.sky.start * 100.0f + 0.5f));
@@ -397,11 +253,7 @@ static void DrawImGuiMenu(IDirect3DDevice9 *dev)
 	ImGui::NewFrame();
 
 	ImGui::SetNextWindowSize(ImVec2(380, 560), ImGuiCond_FirstUseEver);
-	if(ImGui::Begin("DualPass Settings (Insert)", &g_menuOpen)){
-		if(ImGui::Checkbox("DualPass", (bool*)&cfg.global))
-			cfg.mask = cfg.global ? (gMaskFull ? gMaskFull : 0x1Fu) : 0;
-		ImGui::SliderInt("ZWrite Threshold", &cfg.zwriteThreshold, 0, 255);
-		ImGui::Separator();
+	if(ImGui::Begin("HBAO Settings (Insert)", &g_menuOpen)){
 		ImGui::Checkbox("AO (HBAO+)", (bool*)&cfg.ssao);
 		ImGui::SliderInt("AO Quality", &cfg.ssaoCfg.quality, 0, 2);
 		ImGui::SliderFloat("AO Radius", &cfg.ssaoCfg.radius, 0.5f, 30.0f);
@@ -438,11 +290,20 @@ static void DrawImGuiMenu(IDirect3DDevice9 *dev)
 		ImGui::SliderFloat("Sky starts at (x far)", &cfg.sky.start, 0.5f, 1.0f);
 		ImGui::SliderFloat("Sky brightness", &cfg.sky.bright, 0.0f, 2.0f);
 		ImGui::Separator();
+		ImGui::Checkbox("Contrast", (bool*)&cfg.fx.contrastOn);
+		ImGui::SliderFloat("Contrast amount", &cfg.fx.contrast, 0.5f, 2.0f);
+		ImGui::SliderFloat("Brightness", &cfg.fx.brightness, -0.5f, 0.5f);
+		ImGui::Checkbox("Bloom", (bool*)&cfg.fx.bloomOn);
+		ImGui::SliderFloat("Bloom threshold", &cfg.fx.bloomThreshold, 0.0f, 0.95f);
+		ImGui::SliderFloat("Bloom intensity", &cfg.fx.bloomIntensity, 0.0f, 4.0f);
+		ImGui::SliderFloat("Bloom strength", &cfg.fx.bloomStrength, 0.0f, 3.0f);
+		ImGui::SliderInt("Bloom blur passes", &cfg.fx.bloomPasses, 1, 4);
+		ImGui::Separator();
 		ImGui::Checkbox("SMAA Ultra", (bool*)&cfg.postCfg.smaa);
 		ImGui::Checkbox("Sharpen (CAS)", (bool*)&cfg.postCfg.sharpen);
 		ImGui::SliderFloat("Sharpness", &cfg.postCfg.sharpness, 0.0f, 1.0f);
 		ImGui::Separator();
-		if(ImGui::Button("Save to dualpass.ini"))
+		if(ImGui::Button("Save to hbao.ini"))
 			SaveIni();
 	}
 	ImGui::End();
@@ -484,6 +345,8 @@ myColourFilter(unsigned c1, unsigned c2)
 			Sky_Apply(&cfg.sky, &sc);
 		}
 	}
+	if(cfg.fx.contrastOn || cfg.fx.bloomOn)
+		Fx_Apply(&cfg.fx);
 	if(cfg.postCfg.smaa || cfg.postCfg.sharpen)
 		Post_Apply(&cfg.postCfg);
 	if(IDirect3DDevice9 *dev = *(IDirect3DDevice9**)0xC97C28)
@@ -501,15 +364,7 @@ DllMain(HINSTANCE hInst, DWORD reason, LPVOID)
 
 		DisableThreadLibraryCalls(hInst);           // no per-thread DllMain callbacks
 		readConfig(hInst);
-		cfg.mask = (cfg.def ? M_DEF : 0) | (cfg.vehicle ? M_VEH : 0) | (cfg.ped ? M_PED : 0) |
-		           (cfg.grass ? M_GRASS : 0) | (cfg.building ? M_BLDG : 0);
-
-		gMaskFull = cfg.mask;
-		InjectHook(0x7491C0, myDefaultCallback, PATCH_JUMP);   // default atomics, peds, vehicles, map objects
-		if(*(BYTE*)0x5BF8EA == 0xE8){                          // grass: only hook a real CALL, keep its current target
-			ExtractCall(&oPlantInit, 0x5BF8EA);
-			InjectHook(0x5BF8EA, CPlantMgr_Initialise_hook);
-		}
+		installColourFilterHook();
 	}
 	return TRUE;
 }

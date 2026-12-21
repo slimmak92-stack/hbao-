@@ -37,11 +37,11 @@
 #define REL(p) do{ if(p){ (p)->Release(); (p) = NULL; } }while(0)
 
 static int gLogCount;
-static void LOG(const char *fmt, ...)      // writes dualpass_ssao.log in the GTA folder
+static void LOG(const char *fmt, ...)      // writes hbao_ssao.log in the GTA folder
 {
 	if(gLogCount++ > 120) return;
 	static bool first = true;                 // fresh log every game start
-	FILE *f = fopen("dualpass_ssao.log", first ? "w" : "a");
+	FILE *f = fopen("hbao_ssao.log", first ? "w" : "a");
 	first = false;
 	if(!f) return;
 	va_list a; va_start(a, fmt); vfprintf(f, fmt, a); va_end(a);

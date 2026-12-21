@@ -24,7 +24,7 @@ static void LOG(const char *fmt, ...)
 {
 	if(gLogCount++ > 60) return;
 	static bool first = true;
-	FILE *f = fopen("dualpass_sky.log", first ? "w" : "a");
+	FILE *f = fopen("hbao_sky.log", first ? "w" : "a");
 	first = false;
 	if(!f) return;
 	va_list ap; va_start(ap, fmt); vfprintf(f, fmt, ap); va_end(ap);

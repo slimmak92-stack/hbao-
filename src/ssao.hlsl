@@ -40,7 +40,7 @@ float4 gRT   : register(c8);   // VS only: 1/width, 1/height of the current rend
 #define NSTEP 4
 #endif
 
-// Look tuning is now runtime: gExtra / gTint / gExtra2 (see dualpass.ini [AO]).
+// Look tuning is now runtime: gExtra / gTint / gExtra2 (see hbao.ini [AO]).
 
 struct VSOut { float4 pos : POSITION; float2 uv : TEXCOORD0; };
 

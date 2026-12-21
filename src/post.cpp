@@ -35,7 +35,7 @@
 
 static void LOG(const char *fmt, ...)
 {
-	FILE *f = fopen("dualpass_post.log", "a");
+	FILE *f = fopen("hbao_post.log", "a");
 	if(!f) return;
 	va_list ap; va_start(ap, fmt);
 	vfprintf(f, fmt, ap);
