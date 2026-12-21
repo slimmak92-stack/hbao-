@@ -3,8 +3,8 @@ workspace "hbao"
 	location "build"
 	platforms { "x32" }
 
-	includedirs { "src", os.getenv("RWSDK36") }
-	files { "src/*.*" }
+	includedirs { "src", "src/sg", os.getenv("RWSDK36") }
+	files { "src/*.*", "src/sg/*.*" }
 	removefiles { "src/*.hlsl" }
 
 project "hbao"
@@ -17,6 +17,11 @@ project "hbao"
 	flags { "StaticRuntime" }
 	-- compile the AO shaders into headers (fxc comes with the Windows SDK)
 	prebuildcommands {
+		-- SkyGfx Extended world shaders (same profiles SkyGfx uses). 2_a runs last and wins on equal names.
+		'if not exist ..\\src\\sg\\shaders mkdir ..\\src\\sg\\shaders',
+		'for %%f in (..\\shaders_sg\\vs\\*.hlsl) do fxc /nologo /T vs_2_0 /E main /Vn g_%%~nf /Fh ..\\src\\sg\\shaders\\%%~nf.h %%f',
+		'for %%f in (..\\shaders_sg\\ps\\*.hlsl) do fxc /nologo /T ps_2_a /E main /Vn g_%%~nf /Fh ..\\src\\sg\\shaders\\%%~nf.h %%f',
+		'for %%f in (..\\shaders_sg\\ps\\2_a\\*.hlsl) do fxc /nologo /T ps_2_a /E main /Vn g_%%~nf /Fh ..\\src\\sg\\shaders\\%%~nf.h %%f',
 		'fxc /nologo /O3 /T vs_3_0 /E VSMain /Vn g_vsQuad /Fh ..\\src\\ssao_vs.h ..\\src\\ssao.hlsl',
 		'fxc /nologo /O3 /T ps_3_0 /E PSAO /Vn g_psAO0 /D NDIR=4 /D NSTEP=4 /Fh ..\\src\\ssao_ps_ao0.h ..\\src\\ssao.hlsl',
 		'fxc /nologo /O3 /T ps_3_0 /E PSAO /Vn g_psAO1 /D NDIR=8 /D NSTEP=4 /Fh ..\\src\\ssao_ps_ao1.h ..\\src\\ssao.hlsl',

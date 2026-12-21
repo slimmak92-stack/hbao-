@@ -19,6 +19,7 @@
 #include "post.h"
 #include "sky.h"
 #include "fx.h"
+#include "sg/sg_glue.h"
 
 #define DP_UNLIKELY(x) (x)
 
@@ -187,9 +188,13 @@ static LRESULT CALLBACK MenuWndProc(HWND hWnd, UINT msg, WPARAM wParam, LPARAM l
 static void SaveIni()
 {
 	char path[MAX_PATH];
-	GetModuleFileNameA(NULL, path, MAX_PATH);
-	char *slash = strrchr(path, '\\');
-	if(slash) strcpy(slash + 1, "hbao.ini");
+	// same file that readConfig loads: hbao.ini next to the .asi
+	HMODULE self = NULL;
+	GetModuleHandleExA(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
+	                   (LPCSTR)&SaveIni, &self);
+	GetModuleFileNameA(self, path, MAX_PATH);
+	char *dot = strrchr(path, '.');
+	if(dot) strcpy(dot, ".ini");
 	auto wrInt = [&](const char *sec, const char *key, int v){
 		char b[32]; sprintf(b, "%d", v);
 		WritePrivateProfileStringA(sec, key, b, path);
@@ -231,6 +236,7 @@ static void SaveIni()
 	wrInt("Post", "smaa", cfg.postCfg.smaa);
 	wrInt("Post", "sharpen", cfg.postCfg.sharpen);
 	wrInt("Post", "sharpness", (int)(cfg.postCfg.sharpness * 100.0f + 0.5f));
+	SG_Save(path);
 }
 
 static void DrawImGuiMenu(IDirect3DDevice9 *dev)
@@ -303,6 +309,8 @@ static void DrawImGuiMenu(IDirect3DDevice9 *dev)
 		ImGui::Checkbox("Sharpen (CAS)", (bool*)&cfg.postCfg.sharpen);
 		ImGui::SliderFloat("Sharpness", &cfg.postCfg.sharpness, 0.0f, 1.0f);
 		ImGui::Separator();
+		ImGui::Separator();
+		SG_DrawMenu();
 		if(ImGui::Button("Save to hbao.ini"))
 			SaveIni();
 	}
@@ -365,6 +373,7 @@ DllMain(HINSTANCE hInst, DWORD reason, LPVOID)
 		DisableThreadLibraryCalls(hInst);           // no per-thread DllMain callbacks
 		readConfig(hInst);
 		installColourFilterHook();
+		SG_Init(hInst);
 	}
 	return TRUE;
 }

@@ -20,3 +20,7 @@ When FPS stays under `minFps`, AO steps down to quality 0 (fast HBAO) and then s
 
 ## Sky panorama (`[Sky]`)
 Replaces the sky with a 2:1 panorama from `sky\` next to the .asi (ported from the CM Otimizacao skybox). It is a depth-masked post pass (`post_sky.hlsl`, `sky.cpp`) after the AO and before SMAA/sharpen. Needs game antialiasing OFF, INTZ support and a d3dx9_NN.dll (to read the image). Pick the file and tweak it in the Insert menu. Log: `hbao_sky.log`.
+
+## World features (from SkyGfx Extended by aap and contributors)
+Building and vehicle pipelines, sphere-map reflections, stochastic tiling. `[World]` in `hbao.ini`, code in `src/sg/`, shaders in `shaders_sg/` (compiled by the premake prebuild step). Do not run together with SkyGfx.
+
