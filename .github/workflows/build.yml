@@ -39,6 +39,13 @@ jobs:
           & $fxc /nologo /T vs_3_0 /E VSMain /Vn g_sharpen_vs /Fh src\sharpen_vs.h src\post_sharpen.hlsl; if ($LASTEXITCODE) { exit $LASTEXITCODE }
           & $fxc /nologo /T ps_3_0 /E PSSharpen /Vn g_sharpen_ps /Fh src\sharpen_ps.h src\post_sharpen.hlsl; if ($LASTEXITCODE) { exit $LASTEXITCODE }
 
+          # ---- Contrast + bloom ----
+          & $fxc /nologo /T vs_3_0 /E VSMain /Vn g_vsFx /Fh src\fx_vs.h src\fx.hlsl; if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          & $fxc /nologo /T ps_3_0 /E PSContrast /Vn g_psFxContrast /Fh src\fx_ps_contrast.h src\fx.hlsl; if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          & $fxc /nologo /T ps_3_0 /E PSBright /Vn g_psFxBright /Fh src\fx_ps_bright.h src\fx.hlsl; if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          & $fxc /nologo /T ps_3_0 /E PSBlur /Vn g_psFxBlur /Fh src\fx_ps_blur.h src\fx.hlsl; if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          & $fxc /nologo /T ps_3_0 /E PSAdd /Vn g_psFxAdd /Fh src\fx_ps_add.h src\fx.hlsl; if ($LASTEXITCODE) { exit $LASTEXITCODE }
+
           # ---- Sky panorama ----
           & $fxc /nologo /T vs_3_0 /E VSMain /Vn g_vsSky /Fh src\sky_vs.h src\post_sky.hlsl; if ($LASTEXITCODE) { exit $LASTEXITCODE }
           & $fxc /nologo /T ps_3_0 /E PSSky /Vn g_psSky /Fh src\sky_ps.h src\post_sky.hlsl; if ($LASTEXITCODE) { exit $LASTEXITCODE }
@@ -75,12 +82,12 @@ jobs:
         shell: cmd
         run: |
           premake5.exe vs2022
-          msbuild build\dualpass.sln /p:Configuration=Release /p:Platform=Win32 /m
+          msbuild build\hbao.sln /p:Configuration=Release /p:Platform=Win32 /m
 
       - name: Upload ASI artifact
         uses: actions/upload-artifact@v4
         with:
-          name: dualpass-asi
+          name: hbao-asi
           path: |
             bin/Release/*.asi
-            dualpass.ini
+            hbao.ini
