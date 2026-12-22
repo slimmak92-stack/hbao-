@@ -101,8 +101,8 @@ readConfig(HINSTANCE hInst)
 	cfg.fx.bloomIntensity  = readInt("Fx", "bloomIntensity", 100, path) / 100.0f;
 	cfg.fx.bloomStrength   = readInt("Fx", "bloomStrength", 60, path) / 100.0f;
 	cfg.fx.bloomPasses     = readInt("Fx", "bloomPasses", 2, path);
-	cfg.fx.blurMode        = readInt("Fx", "blur", 0, path);
-	cfg.fx.blurRadius      = readInt("Fx", "blurRadius", 20, path) / 10.0f;
+	cfg.fx.blurMode        = readInt("Fx", "blur", 1, path);
+	cfg.fx.blurRadius      = readInt("Fx", "blurRadius", 30, path) / 10.0f;
 	cfg.fx.blurAmount      = readInt("Fx", "blurAmount", 50, path) / 100.0f;
 	if(cfg.fx.blurMode < 0 || cfg.fx.blurMode > 2) cfg.fx.blurMode = 0;
 	if(cfg.fx.blurRadius < 0.0f)  cfg.fx.blurRadius = 0.0f;

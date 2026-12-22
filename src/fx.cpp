@@ -316,8 +316,14 @@ void Fx_Apply(const FxConfig *c)
 		if(!logged){ logged = true; LOG("using bloom"); }
 		runBloom(dev, rt, c);
 	}
-	if(doBlur)
+	if(doBlur){
+		static int loggedMode;
+		if(loggedMode != c->blurMode){
+			loggedMode = c->blurMode;
+			LOG("using blur mode=%d radius=%.1f amount=%.2f screen=%ux%u", c->blurMode, c->blurRadius, c->blurAmount, gW, gH);
+		}
 		runBlur(dev, rt, c);
+	}
 
 	dev->SetTexture(0, NULL);
 	gSB->Apply();
