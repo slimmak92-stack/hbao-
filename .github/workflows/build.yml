@@ -45,6 +45,8 @@ jobs:
           & $fxc /nologo /T ps_3_0 /E PSBright /Vn g_psFxBright /Fh src\fx_ps_bright.h src\fx.hlsl; if ($LASTEXITCODE) { exit $LASTEXITCODE }
           & $fxc /nologo /T ps_3_0 /E PSBlur /Vn g_psFxBlur /Fh src\fx_ps_blur.h src\fx.hlsl; if ($LASTEXITCODE) { exit $LASTEXITCODE }
           & $fxc /nologo /T ps_3_0 /E PSAdd /Vn g_psFxAdd /Fh src\fx_ps_add.h src\fx.hlsl; if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          & $fxc /nologo /T ps_3_0 /E PSSoft /Vn g_psFxSoft /Fh src\fx_ps_soft.h src\fx.hlsl; if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          & $fxc /nologo /T ps_3_0 /E PSGhost /Vn g_psFxGhost /Fh src\fx_ps_ghost.h src\fx.hlsl; if ($LASTEXITCODE) { exit $LASTEXITCODE }
 
           # ---- Sky panorama ----
           & $fxc /nologo /T vs_3_0 /E VSMain /Vn g_vsSky /Fh src\sky_vs.h src\post_sky.hlsl; if ($LASTEXITCODE) { exit $LASTEXITCODE }
