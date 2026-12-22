@@ -29,6 +29,8 @@ static struct {
 	PostConfig postCfg;
 	SkyConfig sky;
 	FxConfig fx;
+	int ps2Filter;
+	int blurOff[4];	// left, right, top, bottom
 } cfg;
 
 static int
@@ -101,7 +103,12 @@ readConfig(HINSTANCE hInst)
 	cfg.fx.bloomIntensity  = readInt("Fx", "bloomIntensity", 100, path) / 100.0f;
 	cfg.fx.bloomStrength   = readInt("Fx", "bloomStrength", 60, path) / 100.0f;
 	cfg.fx.bloomPasses     = readInt("Fx", "bloomPasses", 2, path);
-	cfg.fx.blurMode        = readInt("Fx", "blur", 1, path);
+	cfg.ps2Filter  = readInt("Fx", "ps2Filter", 1, path);
+	cfg.blurOff[0] = readInt("Fx", "blurLeft",   8, path);
+	cfg.blurOff[1] = readInt("Fx", "blurRight",  8, path);
+	cfg.blurOff[2] = readInt("Fx", "blurTop",    8, path);
+	cfg.blurOff[3] = readInt("Fx", "blurBottom", 8, path);
+	cfg.fx.blurMode        = readInt("Fx", "blur", 0, path);
 	cfg.fx.blurRadius      = readInt("Fx", "blurRadius", 30, path) / 10.0f;
 	cfg.fx.blurAmount      = readInt("Fx", "blurAmount", 50, path) / 100.0f;
 	if(cfg.fx.blurMode < 0 || cfg.fx.blurMode > 2) cfg.fx.blurMode = 0;
@@ -236,6 +243,11 @@ static void SaveIni()
 	wrInt("Fx", "bloomIntensity", (int)(cfg.fx.bloomIntensity * 100.0f + 0.5f));
 	wrInt("Fx", "bloomStrength", (int)(cfg.fx.bloomStrength * 100.0f + 0.5f));
 	wrInt("Fx", "bloomPasses", cfg.fx.bloomPasses);
+	wrInt("Fx", "ps2Filter", cfg.ps2Filter);
+	wrInt("Fx", "blurLeft", cfg.blurOff[0]);
+	wrInt("Fx", "blurRight", cfg.blurOff[1]);
+	wrInt("Fx", "blurTop", cfg.blurOff[2]);
+	wrInt("Fx", "blurBottom", cfg.blurOff[3]);
 	wrInt("Fx", "blur", cfg.fx.blurMode);
 	wrInt("Fx", "blurRadius", (int)(cfg.fx.blurRadius * 10.0f + 0.5f));
 	wrInt("Fx", "blurAmount", (int)(cfg.fx.blurAmount * 100.0f + 0.5f));
@@ -315,6 +327,11 @@ static void DrawImGuiMenu(IDirect3DDevice9 *dev)
 		ImGui::SliderFloat("Bloom intensity", &cfg.fx.bloomIntensity, 0.0f, 4.0f);
 		ImGui::SliderFloat("Bloom strength", &cfg.fx.bloomStrength, 0.0f, 3.0f);
 		ImGui::SliderInt("Bloom blur passes", &cfg.fx.bloomPasses, 1, 4);
+		ImGui::Checkbox("PS2 colour filter", (bool*)&cfg.ps2Filter);
+		ImGui::SliderInt("blurLeft", &cfg.blurOff[0], -64, 64);
+		ImGui::SliderInt("blurRight", &cfg.blurOff[1], -64, 64);
+		ImGui::SliderInt("blurTop", &cfg.blurOff[2], -64, 64);
+		ImGui::SliderInt("blurBottom", &cfg.blurOff[3], -64, 64);
 		ImGui::SliderInt("Blur (0 off, 1 PS2, 2 full)", &cfg.fx.blurMode, 0, 2);
 		ImGui::SliderFloat("Blur radius", &cfg.fx.blurRadius, 0.0f, 10.0f);
 		ImGui::SliderFloat("Blur amount", &cfg.fx.blurAmount, 0.0f, 1.0f);
@@ -338,7 +355,9 @@ static void DrawImGuiMenu(IDirect3DDevice9 *dev)
 static void __cdecl
 myColourFilter(unsigned c1, unsigned c2)
 {
-	oColourFilter(c1, c2);                          // previous filter (game's own + any colour mod)
+	// PS2 filter replaces the previous one; otherwise keep the previous filter (game's own + any colour mod)
+	if(!cfg.ps2Filter || !Fx_PS2Filter(c1, c2, cfg.blurOff))
+		oColourFilter(c1, c2);
 
 	RwCamera *cam = *(RwCamera**)0xC1703C;
 	if(DP_UNLIKELY(cam == NULL)) return;

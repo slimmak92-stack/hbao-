@@ -65,3 +65,14 @@ float4 PSGhost(float2 uv : TEXCOORD0) : COLOR
 {
 	return float4(tex2D(sTex, uv + gP.xy).rgb, gC.x);
 }
+
+// SkyGfx PS2 colour filter: frame * col1 * 2, plus a shifted copy * col2 * 2 added with col2's alpha.
+// gP = blur offsets in uv: x = left, y = right, z = top, w = bottom.  gC = col1,  register c2 = col2.
+float4 gCol2 : register(c2);
+float4 PSPs2(float2 uv : TEXCOORD0) : COLOR
+{
+	float2 off = float2(lerp(gP.x, gP.y, uv.x), lerp(gP.z, gP.w, uv.y));
+	float3 base  = saturate(tex2D(sTex, uv).rgb       * gC.rgb    * 2.0);
+	float3 ghost = saturate(tex2D(sTex, uv + off).rgb * gCol2.rgb * 2.0);
+	return float4(saturate(base + ghost * gCol2.a), 1);
+}

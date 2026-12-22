@@ -16,6 +16,7 @@
 #include "fx_ps_add.h"      // g_psFxAdd
 #include "fx_ps_soft.h"     // g_psFxSoft
 #include "fx_ps_ghost.h"    // g_psFxGhost
+#include "fx_ps_ps2.h"      // g_psFxPs2
 
 static void LOG(const char *fmt, ...)
 {
@@ -49,7 +50,7 @@ static IDirect3DStateBlock9 *gSB;
 static IDirect3DVertexDeclaration9 *gDecl;
 static IDirect3DVertexShader9 *gVS;
 static IDirect3DPixelShader9 *gPSContrast, *gPSBright, *gPSBlur, *gPSAdd;
-static IDirect3DPixelShader9 *gPSSoft, *gPSGhost;
+static IDirect3DPixelShader9 *gPSSoft, *gPSGhost, *gPSPs2;
 
 static void dropDefaultPool(void)
 {
@@ -63,7 +64,7 @@ static void dropAll(void)
 {
 	dropDefaultPool();
 	REL(gDecl); REL(gVS);
-	REL(gPSContrast); REL(gPSBright); REL(gPSBlur); REL(gPSAdd); REL(gPSSoft); REL(gPSGhost);
+	REL(gPSContrast); REL(gPSBright); REL(gPSBlur); REL(gPSAdd); REL(gPSSoft); REL(gPSGhost); REL(gPSPs2);
 }
 
 // chains behind the AO / post Reset hooks
@@ -101,7 +102,8 @@ static bool ensureShaders(IDirect3DDevice9 *dev)
 	if(!gPSAdd)      dev->CreatePixelShader((const DWORD*)g_psFxAdd, &gPSAdd);
 	if(!gPSSoft)     dev->CreatePixelShader((const DWORD*)g_psFxSoft, &gPSSoft);
 	if(!gPSGhost)    dev->CreatePixelShader((const DWORD*)g_psFxGhost, &gPSGhost);
-	if(!gDecl || !gVS || !gPSContrast || !gPSBright || !gPSBlur || !gPSAdd || !gPSSoft || !gPSGhost){
+	if(!gPSPs2)      dev->CreatePixelShader((const DWORD*)g_psFxPs2, &gPSPs2);
+	if(!gDecl || !gVS || !gPSContrast || !gPSBright || !gPSBlur || !gPSAdd || !gPSSoft || !gPSGhost || !gPSPs2){
 		gFailed = true; LOG("fx: shader creation failed"); return false;
 	}
 	return true;
@@ -328,4 +330,60 @@ void Fx_Apply(const FxConfig *c)
 	dev->SetTexture(0, NULL);
 	gSB->Apply();
 	REL(rt);
+}
+
+bool Fx_PS2Filter(unsigned c1, unsigned c2, const int off[4])
+{
+	IDirect3DDevice9 *dev = gDev;
+	if(!dev || gFailed) return false;
+	if(dev != gLastDev){
+		dropAll();
+		gLastDev = dev;
+		if(!gHooked) installHook(dev);
+	}
+	IDirect3DSurface9 *rt = NULL;
+	if(FAILED(dev->GetRenderTarget(0, &rt)) || !rt) return false;
+	D3DSURFACE_DESC d;
+	if(FAILED(rt->GetDesc(&d)) || !d.Width || !d.Height || d.MultiSampleType != D3DMULTISAMPLE_NONE ||
+	   !ensureShaders(dev) || !ensureTargets(dev, d, false)){
+		REL(rt);
+		return false;
+	}
+
+	const int *game = (const int*)0x8D5150;		// left, right, top, bottom as loaded from stream.ini
+	float v[4];
+	for(int i = 0; i < 4; i++)
+		v[i] = (float)(off[i] == 4000 ? game[i] : off[i]);
+	// SkyGfx: offset * (width/640) / 16 pixels
+	float scale = (float)gW / 640.0f / 16.0f;
+	float uvOff[4] = { v[0]*scale/(float)gW, v[1]*scale/(float)gW, v[2]*scale/(float)gH, v[3]*scale/(float)gH };
+
+	const unsigned char *a = (const unsigned char*)&c1, *b = (const unsigned char*)&c2;	// r, g, b, a
+	float col1[4] = { a[0]/255.0f, a[1]/255.0f, a[2]/255.0f, 1.0f };
+	float col2[4] = { b[0]/255.0f, b[1]/255.0f, b[2]/255.0f, b[3]/255.0f };
+
+	static bool logged;
+	if(!logged){
+		logged = true;
+		LOG("using PS2 filter: offsets %.0f %.0f %.0f %.0f (game: %d %d %d %d) col1=%d,%d,%d col2=%d,%d,%d,%d",
+		    v[0], v[1], v[2], v[3], game[0], game[1], game[2], game[3], a[0], a[1], a[2], b[0], b[1], b[2], b[3]);
+	}
+
+	gSB->Capture();
+	setCommonStates(dev);
+	dev->SetVertexDeclaration(gDecl);
+	dev->SetTexture(0, NULL);
+	dev->StretchRect(rt, NULL, gSceneSurf, NULL, D3DTEXF_NONE);
+	dev->SetPixelShaderConstantF(0, uvOff, 1);
+	dev->SetPixelShaderConstantF(1, col1, 1);
+	dev->SetPixelShaderConstantF(2, col2, 1);
+	setSampler(dev, D3DTEXF_LINEAR);
+	dev->SetTexture(0, gScene);
+	dev->SetVertexShader(gVS);
+	dev->SetPixelShader(gPSPs2);
+	drawQuad(dev, gW, gH);
+	dev->SetTexture(0, NULL);
+	gSB->Apply();
+	REL(rt);
+	return true;
 }

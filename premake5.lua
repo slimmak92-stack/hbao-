@@ -39,6 +39,7 @@ project "hbao"
 		'fxc /nologo /O3 /T ps_3_0 /E PSAdd /Vn g_psFxAdd /Fh ..\\src\\fx_ps_add.h ..\\src\\fx.hlsl',
 		'fxc /nologo /O3 /T ps_3_0 /E PSSoft /Vn g_psFxSoft /Fh ..\\src\\fx_ps_soft.h ..\\src\\fx.hlsl',
 		'fxc /nologo /O3 /T ps_3_0 /E PSGhost /Vn g_psFxGhost /Fh ..\\src\\fx_ps_ghost.h ..\\src\\fx.hlsl',
+		'fxc /nologo /O3 /T ps_3_0 /E PSPs2 /Vn g_psFxPs2 /Fh ..\\src\\fx_ps_ps2.h ..\\src\\fx.hlsl',
 	}
 
 	filter "configurations:Release"

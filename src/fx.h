@@ -17,3 +17,8 @@ struct FxConfig {
 };
 
 void Fx_Apply(const FxConfig *cfg);
+
+// PS2 colour filter with blur (SkyGfx). Replaces the game's colour filter call: c1, c2 are its two colours.
+// off = blurLeft, blurRight, blurTop, blurBottom (4000 = use the game's value from stream.ini).
+// Returns false if it could not draw, then call the game's filter instead.
+bool Fx_PS2Filter(unsigned c1, unsigned c2, const int off[4]);
