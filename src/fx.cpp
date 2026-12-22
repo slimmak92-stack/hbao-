@@ -332,7 +332,7 @@ void Fx_Apply(const FxConfig *c)
 	REL(rt);
 }
 
-bool Fx_PS2Filter(unsigned c1, unsigned c2, const int off[4])
+static bool drawOffsetPass(unsigned c1, unsigned c2, const int off[4])
 {
 	IDirect3DDevice9 *dev = gDev;
 	if(!dev || gFailed) return false;
@@ -365,8 +365,8 @@ bool Fx_PS2Filter(unsigned c1, unsigned c2, const int off[4])
 	static bool logged;
 	if(!logged){
 		logged = true;
-		LOG("using PS2 filter: offsets %.0f %.0f %.0f %.0f (game: %d %d %d %d) col1=%d,%d,%d col2=%d,%d,%d,%d",
-		    v[0], v[1], v[2], v[3], game[0], game[1], game[2], game[3], a[0], a[1], a[2], b[0], b[1], b[2], b[3]);
+		LOG("using offset blur: %.0f %.0f %.0f %.0f (game: %d %d %d %d)",
+		    v[0], v[1], v[2], v[3], game[0], game[1], game[2], game[3]);
 	}
 
 	gSB->Capture();
@@ -386,4 +386,13 @@ bool Fx_PS2Filter(unsigned c1, unsigned c2, const int off[4])
 	gSB->Apply();
 	REL(rt);
 	return true;
+}
+
+void Fx_OffsetBlur(const int off[4])
+{
+	if(!off[0] && !off[1] && !off[2] && !off[3])
+		return;
+	// Colour neutral weights for PSPs2: frame * (64/255 * 2) + shifted * 1.0 * (127/255) = half + half.
+	// The bytes are r, g, b, a in memory.
+	drawOffsetPass(0xFF404040, 0x7F808080, off);
 }
