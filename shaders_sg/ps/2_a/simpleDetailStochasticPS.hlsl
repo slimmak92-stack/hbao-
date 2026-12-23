@@ -19,7 +19,7 @@ main(PS_INPUT IN) : COLOR
 {
 	/*float4 final = tex2D(tex0, IN.texcoord0)*IN.color*colorscale.x;
 	final.rgb *= tex2D(tex2, IN.texcoord0*detailtile).rgb*2.0;*/
-	float4 final = tex2DStochastic(tex0, IN.texcoord0 * 1.2)*IN.color*colorscale.x;
+	float4 final = tex2DStochastic(tex0, IN.texcoord0)*IN.color*colorscale.x;
 	final.rgb *= tex2DStochastic(tex2, IN.texcoord0*detailtile).rgb*2.0;
 	return final;
 }

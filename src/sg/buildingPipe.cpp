@@ -1,4 +1,15 @@
 #include "skygfx.h"
+
+// Random offsets only work on textures that repeat in both directions. Edge and blend strips use
+// clamp (or mirror) on one side, and offsetting them smears long stripes.
+static bool
+useStochastic(TexInfo *texinfo, RwTexture *tex)
+{
+	return config->stochastic && texinfo->stochastic && tex &&
+		RwTextureGetAddressingU(tex) == rwTEXTUREADDRESSWRAP &&
+		RwTextureGetAddressingV(tex) == rwTEXTUREADDRESSWRAP;
+}
+
 //#include <fstream>
 
 void *ps2BuildingVS, *ps2BuildingFxVS;
@@ -276,7 +287,7 @@ CCustomBuildingDNPipeline__CustomPipeRenderCB_PS2(RwResEntry *repEntry, void *ob
 			float tile = texinfo->detailtile/10.0f;
 			RwD3D9SetPixelShaderConstant(1, &tile, 1);
 			pipeSetTexture(texinfo->detail, 2);
-			if (texinfo->stochastic && config->stochastic) {
+			if (useStochastic(texinfo, material->texture)) {
 				RwD3D9SetPixelShader(simpleDetailStochasticPS);
 			}
 			else {
@@ -284,7 +295,7 @@ CCustomBuildingDNPipeline__CustomPipeRenderCB_PS2(RwResEntry *repEntry, void *ob
 			}
 		}
 		else {
-			if (texinfo->stochastic && config->stochastic) {
+			if (useStochastic(texinfo, material->texture)) {
 				RwD3D9SetPixelShader(simpleStochasticPS);
 			}
 			else {
@@ -446,7 +457,7 @@ CCustomBuildingDNPipeline__CustomPipeRenderCB_Xbox(RwResEntry *repEntry, void *o
 			envXform.w = envData->GetScaleY();
 			RwD3D9SetVertexShaderConstant(REG_envXform, &envXform, 1);
 			RwD3D9SetVertexShaderConstant(REG_fxParams, &fxParams, 1);
-			if (texinfo->stochastic && config->stochastic) {
+			if (useStochastic(texinfo, material->texture)) {
 				RwD3D9SetPixelShader(xboxBuildingStochasticPS);
 			}
 			else {
@@ -456,7 +467,7 @@ CCustomBuildingDNPipeline__CustomPipeRenderCB_Xbox(RwResEntry *repEntry, void *o
 			float tile = texinfo->detailtile/10.0f;
 			RwD3D9SetPixelShaderConstant(1, &tile, 1);
 			pipeSetTexture(texinfo->detail, 2);
-			if (texinfo->stochastic && config->stochastic) {
+			if (useStochastic(texinfo, material->texture)) {
 				RwD3D9SetPixelShader(simpleDetailStochasticPS);
 			}
 			else {
@@ -464,7 +475,7 @@ CCustomBuildingDNPipeline__CustomPipeRenderCB_Xbox(RwResEntry *repEntry, void *o
 			}
 		}
 		else {
-			if (texinfo->stochastic && config->stochastic) {
+			if (useStochastic(texinfo, material->texture)) {
 				RwD3D9SetPixelShader(simpleStochasticPS);
 			}
 			else {

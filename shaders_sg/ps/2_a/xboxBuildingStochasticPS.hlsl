@@ -16,6 +16,6 @@ main(PS_INPUT IN) : COLOR
 {
 	/*return tex2D(tex0, IN.texcoord0)*IN.color +
 	       tex2D(tex1, IN.texcoord1)*IN.envcolor;*/
-	return tex2DStochastic(tex0, IN.texcoord0 * 1.2)*IN.color +
+	return tex2DStochastic(tex0, IN.texcoord0)*IN.color +
 	       tex2D(tex1, IN.texcoord1)*IN.envcolor;
 }
