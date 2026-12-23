@@ -1,4 +1,96 @@
+#include <map>
 #include "skygfx.h"
+
+float sgUniformLimit = 14.0f;	// hbao.ini [World] stochasticLimit, 0 = no pixel check
+
+static void
+rgb565(unsigned short c, float *rgb)
+{
+	rgb[0] = (float)((c >> 11) & 31) * 255.0f / 31.0f;
+	rgb[1] = (float)((c >> 5) & 63) * 255.0f / 63.0f;
+	rgb[2] = (float)(c & 31) * 255.0f / 31.0f;
+}
+
+// How different are the 4x4 areas of a texture from its average colour (0..255)?
+// Plain grass or sand scores low. Grass-to-sand blends, road edges, stripes score high. -1 = could not read.
+static float
+textureUnevenness(RwTexture *tex)
+{
+	RwRaster *raster = RwTextureGetRaster(tex);
+	if(raster == NULL) return -1.0f;
+	// first member of RW's D3D9 raster extension is the texture (offset kept by the game at 0xB4E9E0)
+	IDirect3DTexture9 *t = *(IDirect3DTexture9**)((char*)raster + *(int*)0xB4E9E0);
+	if(t == NULL || t->GetType() != D3DRTYPE_TEXTURE) return -1.0f;
+	D3DSURFACE_DESC d;
+	UINT level = 0, levels = t->GetLevelCount();
+	if(FAILED(t->GetLevelDesc(0, &d))) return -1.0f;
+	while(level + 1 < levels && d.Width > 64){
+		if(FAILED(t->GetLevelDesc(++level, &d))) return -1.0f;
+	}
+	int bytes = 0;		// per 4x4 block for DXT, else per pixel
+	bool dxt = false;
+	switch(d.Format){
+	case D3DFMT_DXT1: dxt = true; bytes = 8; break;
+	case D3DFMT_DXT2: case D3DFMT_DXT3: case D3DFMT_DXT4: case D3DFMT_DXT5: dxt = true; bytes = 16; break;
+	case D3DFMT_A8R8G8B8: case D3DFMT_X8R8G8B8: bytes = 4; break;
+	case D3DFMT_R5G6B5: bytes = 2; break;
+	default: return -1.0f;
+	}
+	D3DLOCKED_RECT lr;
+	if(FAILED(t->LockRect(level, &lr, NULL, D3DLOCK_READONLY))) return -1.0f;
+	float sum[16][3] = {{0}};
+	for(int y = 0; y < 32; y++)
+		for(int x = 0; x < 32; x++){
+			int px = x * d.Width / 32, py = y * d.Height / 32;
+			const unsigned char *row = (const unsigned char*)lr.pBits + lr.Pitch * (dxt ? py/4 : py);
+			float c[3];
+			if(dxt){
+				const unsigned char *blk = row + (px/4) * bytes + (bytes == 16 ? 8 : 0);
+				float c0[3], c1[3];
+				rgb565(*(const unsigned short*)blk, c0);
+				rgb565(*(const unsigned short*)(blk + 2), c1);
+				for(int i = 0; i < 3; i++) c[i] = (c0[i] + c1[i]) * 0.5f;
+			}else if(bytes == 4){
+				const unsigned char *q = row + px * 4;
+				c[0] = q[2]; c[1] = q[1]; c[2] = q[0];
+			}else
+				rgb565(*(const unsigned short*)(row + px * 2), c);
+			int cell = (y/8)*4 + x/8;
+			for(int i = 0; i < 3; i++) sum[cell][i] += c[i] / 64.0f;
+		}
+	t->UnlockRect(level);
+	float worst = 0.0f;
+	for(int i = 0; i < 3; i++){
+		float avg = 0.0f;
+		for(int k = 0; k < 16; k++) avg += sum[k][i] / 16.0f;
+		for(int k = 0; k < 16; k++){
+			float diff = sum[k][i] > avg ? sum[k][i] - avg : avg - sum[k][i];
+			if(diff > worst) worst = diff;
+		}
+	}
+	return worst;
+}
+
+static bool
+isEvenTexture(RwTexture *tex)
+{
+	if(sgUniformLimit <= 0.0f)
+		return true;
+	struct Checked { char name[32]; bool even; };
+	static std::map<RwTexture*, Checked> cache;
+	const char *name = RwTextureGetName(tex);
+	auto it = cache.find(tex);
+	if(it != cache.end() && strncmp(it->second.name, name, 31) == 0)
+		return it->second.even;
+	float score = textureUnevenness(tex);
+	Checked c = {};
+	strncpy(c.name, name, 31);
+	c.even = score >= 0.0f && score <= sgUniformLimit;	// unreadable: leave it alone
+	cache[tex] = c;
+	FILE *f = fopen("hbao_textures.log", "a");
+	if(f){ fprintf(f, "%s score=%.1f %s\n", c.name, score, c.even ? "stochastic" : "SKIPPED"); fclose(f); }
+	return c.even;
+}
 
 // Random offsets only work on textures that repeat in both directions. Edge and blend strips use
 // clamp (or mirror) on one side, and offsetting them smears long stripes.
@@ -7,7 +99,8 @@ useStochastic(TexInfo *texinfo, RwTexture *tex)
 {
 	return config->stochastic && texinfo->stochastic && tex &&
 		RwTextureGetAddressingU(tex) == rwTEXTUREADDRESSWRAP &&
-		RwTextureGetAddressingV(tex) == rwTEXTUREADDRESSWRAP;
+		RwTextureGetAddressingV(tex) == rwTEXTUREADDRESSWRAP &&
+		isEvenTexture(tex);
 }
 
 //#include <fstream>

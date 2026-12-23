@@ -26,10 +26,7 @@ float4 tex2DStochastic(sampler2D tex, float2 UV)
 		float4x3(float3(vxID + float2(1, 1), 0), float3(vxID + float2(1, 0), 0), float3(vxID + float2(0, 1), 0),
 		         float3(-barry.z, 1.0 - barry.y, 1.0 - barry.x));
 
-	// steeper weights: less washed-out mixing in the middle, still continuous
-	float3 w = BW_vx[3] * BW_vx[3];
-	w *= w;
-	w /= (w.x + w.y + w.z);
+	float3 w = BW_vx[3];
 
 	float2 dx = ddx(UV);
 	float2 dy = ddy(UV);

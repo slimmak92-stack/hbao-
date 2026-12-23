@@ -33,6 +33,7 @@ void *iiiTrailsPS, *vcTrailsPS, *gradingPS, *contrastPS, *blurPS, *radiosityPS;
 RwTexture *WaterDrops::ms_maskTex;
 
 extern char sgStochasticList[2048];	// texdb.cpp
+extern float sgUniformLimit;	// buildingPipe.cpp
 void envmaphooks(void);
 void hooktexdb(void);
 
@@ -298,6 +299,7 @@ SG_Init(HMODULE module)
 
 	fogFix = iniInt(ini, "fogFix", 2);
 	c->stochastic = iniInt(ini, "stochastic", 1) != 0;
+	sgUniformLimit = iniFloat(ini, "stochasticLimit", 14.0f);
 	c->detailMaps = iniInt(ini, "detailMaps", 0) != 0;
 	GetPrivateProfileStringA("World", "stochasticTextures", "*grass*,*sand*,*dirt*,*rock*,*ground*,des_*,!*road*,!*blend*,!*blnd*,!*edge*,!*verge*,!*path*,!*track*,!*kerb*", sgStochasticList, sizeof(sgStochasticList), ini);
 
@@ -325,7 +327,7 @@ SG_Init(HMODULE module)
 		InterceptCall(&CTagManager__SetupAtomic_orig, CTagManager__SetupAtomic, 0x4C4412);
 		*(void**)0xA9AD78 = (void*)TagRenderCB;
 	}
-	sgLog("world pipes installed");
+	sgLog("world pipes installed (build v11)");
 }
 
 void
