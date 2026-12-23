@@ -150,6 +150,8 @@ char sgStochasticList[2048];	// comma separated texture names from hbao.ini [Wor
 #define MAXPATTERNS 64
 static std::string patterns[MAXPATTERNS];	// entries with '*', e.g. *grass*  des_*
 static int numPatterns;
+static std::string excludes[MAXPATTERNS];	// "!name" or "!*part*": never stochastic (blend strips, roads)
+static int numExcludes;
 
 // pattern may start and/or end with '*'; name and pattern are lower case
 static bool
@@ -171,6 +173,15 @@ matchStochasticPattern(const char *name)
 {
 	std::string s = name;
 	strtolower(s);
+	for(int i = 0; i < numExcludes; i++)
+		if(matchPattern(s, excludes[i])){
+			TexInfo *info = new TexInfo;
+			memset(info, 0, sizeof(TexInfo));
+			info->name = strdup(s.c_str());
+			info->dualPass = 1;
+			texdb[s] = info;	// stochastic stays false, also when the list has a lone *
+			return info;
+		}
 	for(int i = 0; i < numPatterns; i++)
 		if(matchPattern(s, patterns[i])){
 			TexInfo *info = new TexInfo;
@@ -201,6 +212,11 @@ addStochasticList(void)
 		if(end == start) continue;
 		std::string s(start, end - start);
 		strtolower(s);
+		if(s[0] == '!'){
+			if(s.size() > 1 && numExcludes < MAXPATTERNS)
+				excludes[numExcludes++] = s.substr(1);
+			continue;
+		}
 		if(s == "*"){
 			stochasticAll = true;
 			continue;

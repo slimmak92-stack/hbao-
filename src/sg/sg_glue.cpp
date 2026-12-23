@@ -299,7 +299,7 @@ SG_Init(HMODULE module)
 	fogFix = iniInt(ini, "fogFix", 2);
 	c->stochastic = iniInt(ini, "stochastic", 1) != 0;
 	c->detailMaps = iniInt(ini, "detailMaps", 0) != 0;
-	GetPrivateProfileStringA("World", "stochasticTextures", "*grass*,*sand*,*dirt*,*rock*,*ground*,des_*", sgStochasticList, sizeof(sgStochasticList), ini);
+	GetPrivateProfileStringA("World", "stochasticTextures", "*grass*,*sand*,*dirt*,*rock*,*ground*,des_*,!*road*,!*blend*,!*blnd*,!*edge*,!*verge*,!*path*,!*track*,!*kerb*", sgStochasticList, sizeof(sgStochasticList), ini);
 
 	c->envMapSize = iniInt(ini, "envMapSize", 256);
 	int size = 64;
